@@ -1,0 +1,129 @@
+{
+ "schema": 1,
+ "published": "2026-11-16T22:05:05Z",
+ "commit": "068e223d58b66b69c2401a0908d31e17f59560b8",
+ "notes": "First release for the flow bench PCB",
+ "app": {
+  "version": "2.0.0",
+  "root": "pi",
+  "files": [
+   {
+    "path": "flowbench-icon.png",
+    "sha256": "8eece2a6afa4544aeb0005751ab568c1ffbb4bdf7d94d7e7f12c58816560598e",
+    "size": 6100
+   },
+   {
+    "path": "flowbench.desktop",
+    "sha256": "0ac0a003bc70002e5e2ec1df261a9e68e8b07009bfc1aeafccebe26cac23c8d8",
+    "size": 636
+   },
+   {
+    "path": "flowbench/__init__.py",
+    "sha256": "fd6cca94f34953ca46b521823060e4e9a7e39281a2114fe52e0cfea466f1c23d",
+    "size": 70
+   },
+   {
+    "path": "flowbench/__main__.py",
+    "sha256": "fae6bb4328cc643e0b13d4bdb05d6f4afd98c153d93fdc61c87ed698617c9f4a",
+    "size": 3134
+   },
+   {
+    "path": "flowbench/app.py",
+    "sha256": "4f80c76ba1e6966628a33f00029485eb57275c0bc8d148ad9669373fb5ca8b51",
+    "size": 93391
+   },
+   {
+    "path": "flowbench/hub.py",
+    "sha256": "92dddf38a75048114890f27fb8665a8bd68d85f0f6d4dd0d26120133246c7b12",
+    "size": 29112
+   },
+   {
+    "path": "flowbench/link.py",
+    "sha256": "c7705382510234c65894f9750b4ce59b4564fe801d55b3817c379f474f6412fe",
+    "size": 17434
+   },
+   {
+    "path": "flowbench/physics.py",
+    "sha256": "c32b997acf72fe4d0793609667d8ef68dd54ad3cf4e29777ca55d27c4c3b35f2",
+    "size": 14978
+   },
+   {
+    "path": "flowbench/probe.py",
+    "sha256": "057a849623fc577ee4ba37d282c28032d29d147007ca79d9efe3a04dec8092cf",
+    "size": 9209
+   },
+   {
+    "path": "flowbench/recorder.py",
+    "sha256": "853d4fca14f0925ff5d936b1da151d6547c69885e499cd8ab1ba5115152f1841",
+    "size": 3932
+   },
+   {
+    "path": "flowbench/relays.py",
+    "sha256": "2e9b8398534ac988af42a2c70e4a9c2798ac48b6c3af42e706ebdaf03af3980d",
+    "size": 4933
+   },
+   {
+    "path": "flowbench/session.py",
+    "sha256": "9c9454b83e22f5a5b9f5e07770ba0652da56483afe0b073b1614514bce1e3a7f",
+    "size": 18164
+   },
+   {
+    "path": "flowbench/settings.py",
+    "sha256": "207fe2decf03f48fd66c28695554a49072ae64c1d1aa06b1a82100b240feeea3",
+    "size": 6836
+   },
+   {
+    "path": "requirements.txt",
+    "sha256": "717a998afe462dac47a86847d014c33040901afa2952c718192d1d85b4d41277",
+    "size": 261
+   },
+   {
+    "path": "run_flowbench.sh",
+    "sha256": "af787828a650222a50fcfabbe2fd4f3630dd8ec738f374440d57fee4bd54edf4",
+    "size": 610
+   },
+   {
+    "path": "tests/test_hub.py",
+    "sha256": "5048f1ef442d62c7e03117d45cf65227b8c2f48778f3501a89ca1c33fedb00a1",
+    "size": 16486
+   },
+   {
+    "path": "tests/test_physics.py",
+    "sha256": "7fb2dee4f3221fab1e212c849e293dd8c5d70dedabc17d692ff8ee224d116de2",
+    "size": 8273
+   },
+   {
+    "path": "tests/test_pipeline.py",
+    "sha256": "1f6c32be004dbcee74bccef20cd933c0a3beb57759b90c487a59db208f6f6b10",
+    "size": 9200
+   },
+   {
+    "path": "tests/test_relays.py",
+    "sha256": "657a961023cb00fd2e779674408fc2e0ee7dfd7bd6f699ea77e67b1fa9a9d1a9",
+    "size": 5274
+   },
+   {
+    "path": "tests/test_session.py",
+    "sha256": "3373fdfb98b8f40ed6997db697234be97ae6e2cbc5c15e22c2474481e9e12354",
+    "size": 6708
+   }
+  ]
+ },
+ "firmware": {
+  "version": "2.0.0",
+  "board": "FB-PCB-1",
+  "chip": "esp32s3",
+  "app": {
+   "path": "firmware/release/flowbench-fw.bin",
+   "offset": "0x10000",
+   "sha256": "bdbc6df455013a19b83e7aa21b229c8300101230922c307fd0f99235ac65bcf4",
+   "size": 385168
+  },
+  "factory": {
+   "path": "firmware/release/flowbench-fw-factory.bin",
+   "offset": "0x0",
+   "sha256": "a94dad79ad735c99a71b5c8946c67c7a52d1317810ad5d545c3baaac92603b8a",
+   "size": 450704
+  }
+ }
+}
