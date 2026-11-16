@@ -1,0 +1,14 @@
+[Desktop Entry]
+# Desktop icon: copy to ~/Desktop/ and double-click it.
+#   cp ~/flowbench/pi/flowbench.desktop ~/Desktop/ && chmod +x ~/Desktop/flowbench.desktop
+# Start on boot as well: copy it to ~/.config/autostart/ too.
+#   mkdir -p ~/.config/autostart && cp ~/flowbench/pi/flowbench.desktop ~/.config/autostart/
+# The Icon path assumes the user is "flowbench" and the folder is ~/flowbench; adjust if not.
+Type=Application
+Name=Flow Bench
+Comment=Flow bench readout
+Exec=sh -c "~/flowbench/pi/run_flowbench.sh"
+Icon=/home/flowbench/flowbench/pi/flowbench-icon.png
+Terminal=false
+Categories=Utility;
+X-GNOME-Autostart-enabled=true

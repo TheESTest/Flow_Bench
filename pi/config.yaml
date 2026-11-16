@@ -1,0 +1,127 @@
+# Flow Bench configuration
+#
+# Human-edited. The app never rewrites this file: zero offsets and calibration results go to
+# state.json alongside it, and override the matching values here.
+
+serial:
+  port: auto                # find the board on USB (its CP2102N: /dev/ttyUSB0). Or name a port.
+  baud: 921600              # must match LINK_BAUD in firmware/src/main.cpp
+
+# Which sensor feeds which measurement. Sources are the ESP32's raw fields: hsc0, hsc1, sdp.
+# Flip `sign` if a channel reads negative on a suction bench, instead of re-plumbing.
+channels:
+  test_pressure: {source: hsc0, sign: 1}   # atmosphere - chamber        (the Honeywell in the PCB's socket)
+  venturi_dp:    {source: hsc1, sign: 1}   # venturi inlet - throat      (prototype only; not on the PCB)
+  pitot:         {source: sdp,  sign: 1}   # pitot total - static        (the SDP810 on the PCB)
+
+# Which sensor measures THE flow. Matt (28 Sep): the MAF is the main measurement, calibrated
+# with orifices; the venturi is the backup. The other one shows on the CHECK tile.
+flow:
+  primary: maf                     # maf | venturi
+
+# Which sensors are fitted. The MAF measures the flow, and the Honeywell measures the test
+# pressure from a tap in the main chamber just upstream of the MAF. The PCB carries the SDP810 for
+# the pitot tube (back since 6 Oct); the venturi's second Honeywell was dropped on 2 Oct.
+sensors:
+  pitot: true                      # SDP810 + pitot tube: set false if a bench has no pitot fitted
+  venturi: false                   # Honeywell #2 across the venturi (needed for flow: primary: venturi)
+
+# ---- Matt's venturi. PLACEHOLDERS — replace with the real dimensions from his CAD.
+venturi:
+  inlet_diameter_mm: 50.8          # D, bore at the inlet tap
+  throat_diameter_mm: 30.5         # d, bore at the throat tap
+  discharge_coefficient: 0.97      # starting guess; the CALIBRATE button replaces it
+
+reference:
+  test_pressure_inh2o: 28.0        # every CFM is corrected to this test pressure
+  min_test_pressure_inh2o: 1.0     # below this, don't extrapolate — the number is noise
+
+# Standard air for the STD AIR button (and the DIYFB-style SCFM in the CSV). ISO 1585 is
+# DIY-Flow-Bench's default. Commercial benches often use 60 or 68 degF, 29.92 inHg, dry instead.
+standard:
+  temperature_c: 25.0
+  pressure_pa: 100000.0
+  rh_pct: 0.0
+
+# Used only if the BME280 is missing, so the app still runs.
+fallback:
+  baro_pa: 101325.0
+  t_amb_c: 20.0
+
+# DIY-Flow-Bench mafdata.h, BOSCH_0280218067 — the part the A-Premium MAF cross-references.
+# Polynomial input is MILLIVOLTS, output kg/h.
+maf:
+  enabled: true
+  coefficients: [0.970294436, -0.078166434, 0.000138556, -8.51019e-08, 3.12389e-11, -5.15648e-15, 3.82478e-19]
+  vcc_correction: true             # scale by 5.0 / measured rail, as DIYFB did when fitting
+  correction_factor: 1.0           # the CALIBRATE button replaces this too
+  # The MAF's own air-temperature thermistor (MAF pin 1 -> ADS1115 U23 AIN2, R93 10k pull-up to
+  # 3.3 V; AIN3 reads the 3.3 V rail). Used as the stream temperature when there's no DS18B20.
+  air_temp:
+    enabled: true
+    pullup_ohm: 10000
+
+# Calibration plugs — sharp-edged holes. PLACEHOLDERS until Matt sends the five sizes.
+# Cd ~0.60 is textbook for a thin, sharp-edged metal plate. A 3D-printed hole will not match
+# it; see the findings doc. The calibration screen shows the spread between plugs — if they
+# disagree by more than a few percent, the plug Cd is the suspect, not the bench.
+plugs:
+  - {name: "Plug 1", diameter_in: 0.500, cd: 0.60}
+  - {name: "Plug 2", diameter_in: 0.750, cd: 0.60}
+  - {name: "Plug 3", diameter_in: 1.000, cd: 0.60}
+  - {name: "Plug 4", diameter_in: 1.250, cd: 0.60}
+  - {name: "Plug 5", diameter_in: 1.500, cd: 0.60}
+
+recording:
+  average_seconds: 3.0             # Matt: "averages data over three seconds"
+  output_dir: ~/flowbench_runs     # one folder per test: test.json + a CSV per run
+  unstable_pct: 2.0                # warn if test pressure wanders more than this while recording
+  lift_units: in
+  lift_step: 0.050
+  default_mode: lift               # lift | pressure: the test type the app starts in
+
+# Pressure-drop testing: flow vs test pressure, for manifolds, compressor housings, intakes.
+# The target buttons step through these; tap the number to type any other.
+pressure_drop:
+  points_inh2o: [5, 10, 15, 20, 28]
+
+# Motor relays: one on/off button each. `channel` is the relay board channel (the PCB's J45 pins
+# 2-5, GPIO 12-15), and the same number's current clamp (CT jack 1-4) measures that motor. A
+# relay stays on only while the app is running and talking to the ESP32, and only with 12 V.
+# A bench with fewer motors lists fewer channels.
+relays:
+  - {channel: 1, name: M1}
+  - {channel: 2, name: M2}
+  - {channel: 3, name: M3}
+  - {channel: 4, name: M4}
+
+# The current clamps (SCT-013-030, 30 A). Above this, the status line warns that a motor is
+# drawing too much: something may be choking it.
+motors:
+  overcurrent_a: 15.0
+
+# GitHub: test data goes to the team's repository, and updates come from it (README "Updates
+# and data sharing"). Uploading needs a token in token_file (or FLOWBENCH_GITHUB_TOKEN).
+hub:
+  repo: TheESTest/Flow_Bench
+  branch: main
+  bench_id:                        # empty: the hostname plus a short machine id
+  token_file: ~/.config/flowbench/github_token
+  auto_upload: true                # upload saved tests in the background
+  sync_minutes: 10
+  check_updates: true              # look for a newer release at start-up
+
+# One-tap names on the NEW RUN screen. Runs with the same name are repeats of each other.
+run_names: [Baseline, Stock, Port 1, Port 2, Port 3, Final]
+
+calibration:
+  settle_seconds: 3.0              # wait for flow to stabilise after the plug goes in
+  capture_seconds: 5.0
+
+zero:
+  capture_seconds: 2.0
+
+display:
+  fullscreen: true                 # Esc leaves fullscreen
+  refresh_hz: 10                   # how often the live numbers update
+  live_window_seconds: 0.3         # smoothing for the live numbers: shorter answers faster, longer is steadier

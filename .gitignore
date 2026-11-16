@@ -1,0 +1,20 @@
+__pycache__/
+.pytest_cache/
+.pio/
+*.tmp
+
+# Each bench's own settings state, upload queue, update backups and downloads: never shared.
+pi/state.json
+pi/state_sim.json
+pi/hub_state.json
+pi/backups/
+pi/firmware_cache/
+pi/flowbench-update-*/
+
+# Secrets. The token lives in ~/.config/flowbench/github_token, outside this folder; this is a
+# second line of defence in case one is dropped in here by mistake.
+*github_token*
+*.token
+
+# Written by the pioarduino platform on every build.
+firmware/src/idf_component.yml

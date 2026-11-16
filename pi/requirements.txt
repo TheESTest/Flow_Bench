@@ -1,0 +1,6 @@
+# On Raspberry Pi OS (Bookworm) install these with apt instead — pip is blocked system-wide:
+#   sudo apt install python3-serial python3-yaml python3-matplotlib python3-tk python3-pytest
+pyserial>=3.5
+PyYAML>=6.0
+matplotlib>=3.6
+pytest>=7.0      # tests only
