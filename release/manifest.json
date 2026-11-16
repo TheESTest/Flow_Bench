@@ -1,10 +1,10 @@
 {
  "schema": 1,
- "published": "2026-11-16T22:05:05Z",
- "commit": "068e223d58b66b69c2401a0908d31e17f59560b8",
- "notes": "First release for the flow bench PCB",
+ "published": "2026-11-16T22:54:21Z",
+ "commit": "af5fa18d9b30c99589f4783871164ce2b47d707e",
+ "notes": "Clamp ADC fix; DIAG command",
  "app": {
-  "version": "2.0.0",
+  "version": "2.0.1",
   "root": "pi",
   "files": [
    {
@@ -19,7 +19,7 @@
    },
    {
     "path": "flowbench/__init__.py",
-    "sha256": "fd6cca94f34953ca46b521823060e4e9a7e39281a2114fe52e0cfea466f1c23d",
+    "sha256": "7a07b8c38c3d8a6c10886f9f4aa5050fba8fd45a726d6f6c976cb987bb025c8c",
     "size": 70
    },
    {
@@ -49,8 +49,8 @@
    },
    {
     "path": "flowbench/probe.py",
-    "sha256": "057a849623fc577ee4ba37d282c28032d29d147007ca79d9efe3a04dec8092cf",
-    "size": 9209
+    "sha256": "94dfc7fc80e22e454c7223c9ee3c8f1791d95e9c1419f160000ece36c19f050e",
+    "size": 9453
    },
    {
     "path": "flowbench/recorder.py",
@@ -110,20 +110,20 @@
   ]
  },
  "firmware": {
-  "version": "2.0.0",
+  "version": "2.0.1",
   "board": "FB-PCB-1",
   "chip": "esp32s3",
   "app": {
    "path": "firmware/release/flowbench-fw.bin",
    "offset": "0x10000",
-   "sha256": "bdbc6df455013a19b83e7aa21b229c8300101230922c307fd0f99235ac65bcf4",
-   "size": 385168
+   "sha256": "c3d05bf58af2f65ae8c177e5edb69349871b32754b827198a9c30ff3c3ab8ec3",
+   "size": 385632
   },
   "factory": {
    "path": "firmware/release/flowbench-fw-factory.bin",
    "offset": "0x0",
-   "sha256": "a94dad79ad735c99a71b5c8946c67c7a52d1317810ad5d545c3baaac92603b8a",
-   "size": 450704
+   "sha256": "6990f6b5deb1b04d4fee321efc31c3d086df8cc80d418726758bde8043563a58",
+   "size": 451168
   }
  }
 }
