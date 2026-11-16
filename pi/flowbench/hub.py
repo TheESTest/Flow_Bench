@@ -376,8 +376,12 @@ def flash(port: str, image: Path, offset: str, log: Callable[[str], None] = lamb
                   "write_flash", "--flash_mode", "keep", "--flash_freq", "keep", "--flash_size", "keep",
                   offset, str(image)]
     log(f"Flashing {Path(image).name} at {offset} on {port}...")
+    # esptool prints Unicode progress bars; into a pipe on Windows that would crash it mid-flash
+    # under the legacy code page. UTF-8 both ways.
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+        out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                             timeout=240, env=env)
     except (OSError, subprocess.SubprocessError) as e:
         raise HubError(f"couldn't run esptool: {e}") from None
     text = (out.stdout or "") + (out.stderr or "")
