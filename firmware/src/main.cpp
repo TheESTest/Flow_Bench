@@ -48,6 +48,7 @@
  *   HOME <1-2> <+1|-1> <hz> [max steps] -> move toward the limit switch, zero the position there
  *   STOP [1-2]               -> stop one stepper, or both
  *   LIMPOL <1-2> LOW|HIGH    -> which input level means "limit reached" (default LOW: switch to GND)
+ *   DIAG                     -> clamp ADC interrupt/read counters, for bring-up
  *   REBOOT                   -> restart the ESP32
  *   Moves end with {"type":"move","axis":n,"pos":p,"reason":"done|limit|stop|travel"}.
  */
@@ -67,7 +68,7 @@
 #include <hal/gpio_ll.h>
 #include <soc/gpio_struct.h>
 
-#define FW_VERSION "2.0.0"
+#define FW_VERSION "2.0.1"
 #define BOARD_NAME "FB-PCB-1"
 
 // ============================================================================ pins (KiCad netlist)
@@ -599,12 +600,18 @@ static CtOut ctOut;
 static portMUX_TYPE ctLock = portMUX_INITIALIZER_UNLOCKED;
 static TaskHandle_t ctTaskHandle = nullptr;
 
+// For DIAG: what the clamp ADCs are doing.
+static volatile uint32_t ctIsr[2] = {0, 0};
+static volatile uint32_t ctReads[2] = {0, 0}, ctFails[2] = {0, 0}, ctStarts[2] = {0, 0};
+
 static void IRAM_ATTR onRdyA() {
+    ctIsr[0] = ctIsr[0] + 1;
     BaseType_t woke = pdFALSE;
     if (ctTaskHandle) xTaskNotifyFromISR(ctTaskHandle, 1u << 0, eSetBits, &woke);
     portYIELD_FROM_ISR(woke);
 }
 static void IRAM_ATTR onRdyB() {
+    ctIsr[1] = ctIsr[1] + 1;
     BaseType_t woke = pdFALSE;
     if (ctTaskHandle) xTaskNotifyFromISR(ctTaskHandle, 1u << 1, eSetBits, &woke);
     portYIELD_FROM_ISR(woke);
@@ -639,8 +646,13 @@ static void publishV12(float v) {
 }
 
 static void ctService(CtDevice& d) {
+    const int k = &d == &ctDev[0] ? 0 : 1;
     uint16_t raw;
-    if (!ads::readHere(d.addr, raw)) return;
+    if (!ads::readHere(d.addr, raw)) {
+        ctFails[k] = ctFails[k] + 1;
+        return;
+    }
+    ctReads[k] = ctReads[k] + 1;
     d.lastRdyMs = millis();
     if (d.discard) { --d.discard; return; }
     const CtSlot& s = d.slots[d.slot];
@@ -670,8 +682,11 @@ static void ctTask(void*) {
             CtDevice& d = ctDev[i];
             if (d.ok) {
                 if (bits & (1u << i)) ctService(d);
-                if (now - d.lastRdyMs > 200) d.ok = false;   // no conversions: chip gone or hung
+                // No conversions for 200 ms: chip gone or hung. Signed, and against the time now:
+                // a read just above can stamp lastRdyMs later than `now`.
+                if (int32_t(millis() - d.lastRdyMs) > 200) d.ok = false;
             } else if (int32_t(now - d.retryAt) >= 0) {
+                ctStarts[i] = ctStarts[i] + 1;
                 d.ok = ctStart(d);
                 d.retryAt = now + 1000;
             }
@@ -1139,6 +1154,19 @@ static void handleCommand(char* cmd) {
     } else if (strcmp(cmd, "MOVE") == 0 || strcmp(cmd, "HOME") == 0 || strcmp(cmd, "STOP") == 0 ||
                strcmp(cmd, "ENA") == 0 || strcmp(cmd, "LIMPOL") == 0) {
         stepperCommand(cmd, args);
+    } else if (strcmp(cmd, "DIAG") == 0) {
+        // Bring-up help: the clamp ADCs' interrupts, reads and restarts, and their RDY pins.
+        char buf[200];
+        snprintf(buf, sizeof(buf),
+                 "{\"isr\":[%lu,%lu],\"reads\":[%lu,%lu],\"fails\":[%lu,%lu],\"starts\":[%lu,%lu],"
+                 "\"ok\":[%d,%d],\"rdy_pin\":[%d,%d]}",
+                 (unsigned long)ctIsr[0], (unsigned long)ctIsr[1], (unsigned long)ctReads[0],
+                 (unsigned long)ctReads[1], (unsigned long)ctFails[0], (unsigned long)ctFails[1],
+                 (unsigned long)ctStarts[0], (unsigned long)ctStarts[1], int(ctDev[0].ok), int(ctDev[1].ok),
+                 digitalRead(PIN_ADS_CT_A_RDY), digitalRead(PIN_ADS_CT_B_RDY));
+        JsonLine j;
+        j.str("type", "diag").raw("ct", buf);
+        sendLocked(j);
     } else if (strcmp(cmd, "REBOOT") == 0) {
         relaysAllOff("reboot");
         axisStop(0);

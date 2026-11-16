@@ -72,9 +72,13 @@ def main() -> None:
     link.start()
 
     inventory, samples, scan, t_end = None, [], [], time.monotonic() + args.seconds + 3
+    asked_again = False
     print(f"Listening on {'the board (found on USB)' if port == 'auto' else port} ...")
     try:
         while args.watch or time.monotonic() < t_end:
+            if inventory is None and samples and not asked_again and len(samples) > 100:
+                link.send("INFO")      # the first INFO went while the board was still starting
+                asked_again = True
             try:
                 kind, msg = q.get(timeout=0.5)
             except queue.Empty:

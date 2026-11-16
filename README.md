@@ -359,7 +359,7 @@ turns it into plain English.
 Commands: `PING`, `INFO` (inventory: firmware version, board, sensors found, 12 V), `SCAN` (the
 I²C addresses that answer), `RATE <hz>`, `RELAY <1-4> ON|OFF`, `ENC ZERO`, and for the steppers
 `ENA <1-2> <0|1>`, `MOVE <1-2> <steps> <hz>`, `HOME <1-2> <+1|-1> <hz> [max steps]`, `STOP [1-2]`,
-`LIMPOL <1-2> LOW|HIGH`; and `REBOOT`. A relay drops out 10 s after the last RELAY command
+`LIMPOL <1-2> LOW|HIGH`; `DIAG` (bring-up: the clamp ADCs' interrupt and read counts); and `REBOOT`. A relay drops out 10 s after the last RELAY command
 (`"reason":"timeout"`), and at once if the 12 V goes (`"reason":"12v_lost"`); `RELAY n ON` is
 refused without 12 V. The app repeats ON every 3 s while it wants a motor running. A stepper move
 stops when its limit switch closes; HOME zeroes the position there. ENABLE is passed through as a
