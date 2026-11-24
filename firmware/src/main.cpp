@@ -5,9 +5,14 @@
  * No flow maths here: the ESP32 reports raw engineering units (Pa, V, degC, A) and the Pi does
  * everything else, which keeps this file small and stable while the Python side iterates.
  *
- * Link:     UART0 -> CP2102N -> the board's USB-C port, 921600 baud (/dev/ttyUSB0 on the Pi).
+ * Links:    USB: UART0 -> CP2102N -> the board's USB-C port, 921600 baud (/dev/ttyUSB0 on the Pi).
  *           The CP2102N's DTR/RTS drive EN/IO0 through the usual two-transistor circuit, so
  *           esptool flashes it without touching the BOOT or RESET buttons.
+ *           I2C backup: this ESP32 is an I2C slave at 0x42 on TP13 (GPIO1, SDA) and TP14 (GPIO2,
+ *           SCL), wired to the Pi's pins 3 and 5 (/dev/i2c-1). It carries the same lines, so the
+ *           bench keeps working if the USB cable or connector fails. Framing: pilink.h.
+ *           Every line goes to both links; samples go to I2C at its own, lower rate. Lines other
+ *           than samples carry "eid", a running number, so the Pi can drop the second copy.
  * Pins:     the PIN_ constants below, taken from the KiCad netlist. README "Firmware" lists them.
  *
  * Output (one line per sample, 50 Hz default):
@@ -34,11 +39,12 @@
  *   flags         bitfield of missing or faulty sensors, see F_* below
  *   any number    null when that sensor is absent or failed this cycle
  *
- * Commands (newline-terminated, any case) on the same link:
+ * Commands (newline-terminated, any case) on either link; replies go to both:
  *   PING                     -> {"type":"pong",...}
  *   INFO                     -> {"type":"info",...}  inventory
  *   SCAN                     -> {"type":"scan","bus":"main","addr":[37,40,...]}, then "scan_done"
- *   RATE <hz>                -> sample rate, 1..100
+ *   RATE <hz>                -> sample rate of the link the command came in on: USB 1..100
+ *                               (default 50), I2C 1..20 and never above USB's (default 10)
  *   RELAY <1-4> ON|OFF       -> {"type":"relay","ch":n,"on":true}. A relay drops out by itself 10 s
  *                               after the last RELAY command ("reason":"timeout"), and at once if the
  *                               12 V supply goes ("reason":"12v_lost"); ON is refused without 12 V.
@@ -48,7 +54,7 @@
  *   HOME <1-2> <+1|-1> <hz> [max steps] -> move toward the limit switch, zero the position there
  *   STOP [1-2]               -> stop one stepper, or both
  *   LIMPOL <1-2> LOW|HIGH    -> which input level means "limit reached" (default LOW: switch to GND)
- *   DIAG                     -> clamp ADC interrupt/read counters, for bring-up
+ *   DIAG                     -> clamp ADC interrupt/read counters and I2C link counters, for bring-up
  *   REBOOT                   -> restart the ESP32
  *   Moves end with {"type":"move","axis":n,"pos":p,"reason":"done|limit|stop|travel"}.
  */
@@ -68,7 +74,9 @@
 #include <hal/gpio_ll.h>
 #include <soc/gpio_struct.h>
 
-#define FW_VERSION "2.0.1"
+#include "pilink.h"
+
+#define FW_VERSION "2.1.0"
 #define BOARD_NAME "FB-PCB-1"
 
 // ============================================================================ pins (KiCad netlist)
@@ -86,9 +94,14 @@ static constexpr int PIN_LIMIT[2] = {39, 40};         // J46/J47: 4.7k pull-up, 
 static constexpr int PIN_ENC_A = 41;                  // J44 through the U27 Schmitt buffer
 static constexpr int PIN_ENC_B = 42;
 static constexpr int PIN_ENC_Z = 48;
+static constexpr int PIN_PI_SDA = 1;                  // TP13 -> Pi pin 3 (GPIO2, SDA1)
+static constexpr int PIN_PI_SCL = 2;                  // TP14 -> Pi pin 5 (GPIO3, SCL1); the Pi has the pull-ups
 
 static auto& Link = Serial;                           // UART0 (USB CDC is off: see platformio.ini)
 static constexpr uint32_t LINK_BAUD = 921600;         // 50 Hz x ~450 B; the CP2102N runs to 3 Mbaud
+static constexpr uint8_t PI_I2C_ADDR = 0x42;          // the I2C backup link: this ESP32's slave address
+
+enum LinkId : uint8_t { LINK_USB = 1, LINK_PI = 2 };  // bit flags: where a line goes, where a command came from
 
 // ============================================================================ I2C
 static constexpr uint32_t I2C_HZ = 400000;            // the Honeywell's maximum
@@ -119,7 +132,8 @@ static constexpr float V12_LOST_V = 9.0f;                   // below this the 12
 static constexpr float V12_OK_V = 10.5f;                    // and back above this, it's "present"
 
 // ============================================================================ timing
-static uint32_t samplePeriodMs = 20;              // 50 Hz; RATE changes it
+static uint32_t samplePeriodMs = 20;              // 50 Hz; RATE on USB changes it
+static uint32_t piPeriodMs = 100;                 // samples over I2C: 10 Hz; RATE on I2C changes it
 static constexpr uint32_t ENV_PERIOD_MS = 1000;
 static constexpr uint32_t DS18B20_CONV_MS = 800;  // 12-bit conversion takes 750 ms
 static constexpr uint32_t RETRY_PERIOD_MS = 3000; // re-probe missing sensors
@@ -155,9 +169,12 @@ public:
     JsonLine& flag(const char* key, bool v) { field(key); put(v ? "true" : "false"); return *this; }
     JsonLine& raw(const char* key, const char* json) { field(key); put("%s", json); return *this; }
 
-    void send() {
+    // Close the line and send it to the links in `to` (LinkId bits). Call once, with linkLock held.
+    void send(uint8_t to) {
         put("}\n");
-        if (!overflow_) Link.write(reinterpret_cast<const uint8_t*>(buf_), len_);
+        if (overflow_) return;
+        if (to & LINK_USB) Link.write(reinterpret_cast<const uint8_t*>(buf_), len_);
+        if (to & LINK_PI) pilink::write(buf_, len_);
     }
 
 private:
@@ -184,9 +201,20 @@ private:
 
 // Several tasks write lines; one at a time, or they interleave mid-line.
 static SemaphoreHandle_t linkLock;
+static uint32_t eventId = 0;
+
+// Every line but a sample: to both links, numbered so the Pi keeps only the first copy to arrive.
 static void sendLocked(JsonLine& j) {
     xSemaphoreTake(linkLock, portMAX_DELAY);
-    j.send();
+    j.u32("eid", ++eventId);
+    j.send(LINK_USB | LINK_PI);
+    xSemaphoreGive(linkLock);
+}
+
+// A sample: its "seq" already makes it unique. `to` says which links are due one.
+static void sendSample(JsonLine& j, uint8_t to) {
+    xSemaphoreTake(linkLock, portMAX_DELAY);
+    j.send(to);
     xSemaphoreGive(linkLock);
 }
 
@@ -1070,7 +1098,7 @@ static void ledService(uint16_t flags) {
 }
 
 // ============================================================================ inventory / commands
-static bool hscSeen = false, sdpOk = false, adsOk = false, encOk = false;
+static bool hscSeen = false, sdpOk = false, adsOk = false, encOk = false, piLinkOk = false;
 static uint16_t sdpFailStreak = 0;
 
 static void sendInventory(const char* type) {
@@ -1096,7 +1124,10 @@ static void sendInventory(const char* type) {
      .num("v12", c.v12, 2)
      .u32("relays", N_RELAYS)
      .u32("rly", relayMask)
-     .u32("steppers", 2);
+     .u32("steppers", 2)
+     .flag("i2c_link", piLinkOk)          // the backup link's slave started
+     .flag("i2c_active", pilink::active()) // and the Pi is reading it
+     .u32("i2c_hz", 1000 / piPeriodMs);
     sendLocked(j);
 }
 
@@ -1120,7 +1151,7 @@ static void sendScan() {
     sendLocked(done);
 }
 
-static void handleCommand(char* cmd) {
+static void handleCommand(char* cmd, uint8_t src) {   // src: the LinkId it arrived on
     for (char* p = cmd; *p; ++p) *p = toupper(*p);
     char* args = strchr(cmd, ' ');
     if (args) *args++ = 0;
@@ -1137,14 +1168,16 @@ static void handleCommand(char* cmd) {
     } else if (strcmp(cmd, "RELAY") == 0) {
         relayCommand(args);
     } else if (strcmp(cmd, "RATE") == 0) {
+        // Each link has its own rate: I2C carries ~20 frames per sample, so it runs slower.
         const int hz = atoi(args);
-        if (hz >= 1 && hz <= 100) {
-            samplePeriodMs = 1000 / hz;
+        const bool pi = src == LINK_PI;
+        if (hz >= 1 && hz <= (pi ? 20 : 100)) {
+            (pi ? piPeriodMs : samplePeriodMs) = 1000 / hz;
             JsonLine j;
-            j.str("type", "ok").str("cmd", "RATE").u32("hz", hz);
+            j.str("type", "ok").str("cmd", "RATE").u32("hz", hz).str("link", pi ? "i2c" : "usb");
             sendLocked(j);
         } else {
-            sendError("RATE", "RATE must be 1..100");
+            sendError("RATE", pi ? "RATE must be 1..20 on the I2C link" : "RATE must be 1..100");
         }
     } else if (strcmp(cmd, "ENC") == 0) {
         if (strcmp(args, "ZERO") != 0) return sendError("ENC", "ENC ZERO");
@@ -1164,8 +1197,17 @@ static void handleCommand(char* cmd) {
                  (unsigned long)ctReads[1], (unsigned long)ctFails[0], (unsigned long)ctFails[1],
                  (unsigned long)ctStarts[0], (unsigned long)ctStarts[1], int(ctDev[0].ok), int(ctDev[1].ok),
                  digitalRead(PIN_ADS_CT_A_RDY), digitalRead(PIN_ADS_CT_B_RDY));
+        // And the I2C backup link: frames read, commands, rejected writes, resends, overflow.
+        const pilink::Stats ps = pilink::stats();
+        char pbuf[176];
+        snprintf(pbuf, sizeof(pbuf),
+                 "{\"started\":%s,\"active\":%s,\"reads\":%lu,\"commands\":%lu,\"bad_writes\":%lu,"
+                 "\"rewinds\":%lu,\"lost_bytes\":%lu,\"hz\":%lu}",
+                 piLinkOk ? "true" : "false", pilink::active() ? "true" : "false",
+                 (unsigned long)ps.reads, (unsigned long)ps.commands, (unsigned long)ps.badWrites,
+                 (unsigned long)ps.rewinds, (unsigned long)ps.lostBytes, (unsigned long)(1000 / piPeriodMs));
         JsonLine j;
-        j.str("type", "diag").raw("ct", buf);
+        j.str("type", "diag").raw("ct", buf).raw("i2c", pbuf);
         sendLocked(j);
     } else if (strcmp(cmd, "REBOOT") == 0) {
         relaysAllOff("reboot");
@@ -1186,15 +1228,18 @@ static void pollCommands() {
     while (Link.available()) {
         const char c = char(Link.read());
         if (c == '\n' || c == '\r') {
-            if (len) { buf[len] = 0; handleCommand(buf); len = 0; }
+            if (len) { buf[len] = 0; handleCommand(buf, LINK_USB); len = 0; }
         } else if (len < sizeof(buf) - 1) {
             buf[len++] = c;
         }
     }
+    char cmd[pilink::CMD_MAX + 1];   // the I2C link delivers whole commands
+    while (pilink::takeCommand(cmd, sizeof(cmd))) handleCommand(cmd, LINK_PI);
 }
 
 // ============================================================================ setup / loop
 static uint32_t nextSampleAt = 0;
+static uint32_t nextPiSampleAt = 0;
 static uint32_t lastEnvAt = 0;
 static uint32_t lastRetryAt = 0;
 static uint32_t seq = 0;
@@ -1221,6 +1266,8 @@ void setup() {
     Link.setRxBufferSize(512);
     Link.begin(LINK_BAUD);
     delay(50);
+    // The backup link next, so a Pi already polling it is "active" in time for the boot line.
+    piLinkOk = pilink::begin(PIN_PI_SDA, PIN_PI_SCL, PI_I2C_ADDR);
 
     i2cBusRecover();
     Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, I2C_HZ);
@@ -1358,7 +1405,16 @@ void loop() {
      .u32("mov", mov)
      .u32("st0", h.status)
      .u32("flags", flags);
-    sendLocked(j);
+
+    // USB gets every sample. I2C gets the one nearest each of its own periods, and only while the
+    // Pi is reading it: a backlog of old samples is no use to anyone.
+    uint8_t to = LINK_USB;
+    if (pilink::active() && int32_t(now + samplePeriodMs / 2 - nextPiSampleAt) >= 0) {
+        to |= LINK_PI;
+        nextPiSampleAt += piPeriodMs;
+        if (int32_t(now - nextPiSampleAt) > int32_t(piPeriodMs)) nextPiSampleAt = now + piPeriodMs;
+    }
+    sendSample(j, to);
 
     ledService(flags);
 }
