@@ -1,10 +1,10 @@
 {
  "schema": 1,
- "published": "2026-11-16T22:54:21Z",
- "commit": "af5fa18d9b30c99589f4783871164ce2b47d707e",
- "notes": "Clamp ADC fix; DIAG command",
+ "published": "2026-11-24T23:09:18Z",
+ "commit": "1ad9feff13bbfff73afb7c751f2429b9af9806c9",
+ "notes": "",
  "app": {
-  "version": "2.0.1",
+  "version": "2.2.1",
   "root": "pi",
   "files": [
    {
@@ -19,48 +19,58 @@
    },
    {
     "path": "flowbench/__init__.py",
-    "sha256": "7a07b8c38c3d8a6c10886f9f4aa5050fba8fd45a726d6f6c976cb987bb025c8c",
+    "sha256": "6d4f91b6a7b0439fc45a62ff9c5e658553e2a9e5b53f84419c558dcc07eaa16c",
     "size": 70
    },
    {
     "path": "flowbench/__main__.py",
-    "sha256": "fae6bb4328cc643e0b13d4bdb05d6f4afd98c153d93fdc61c87ed698617c9f4a",
-    "size": 3134
+    "sha256": "53dc91d78143a967d51b34bdab3908b2f5e5c1598ddb468e4f692c8e3164fc2c",
+    "size": 3323
    },
    {
     "path": "flowbench/app.py",
-    "sha256": "4f80c76ba1e6966628a33f00029485eb57275c0bc8d148ad9669373fb5ca8b51",
-    "size": 93391
+    "sha256": "ba8320911bdaaa0921af2f9e9fd4d8831a06bd066221090a50b38047618e904a",
+    "size": 143428
    },
    {
     "path": "flowbench/hub.py",
-    "sha256": "92dddf38a75048114890f27fb8665a8bd68d85f0f6d4dd0d26120133246c7b12",
-    "size": 29112
+    "sha256": "a7a7bacb8efda3fd0fee195c9547219bc2d14dde327222d27ea6f1272d35310a",
+    "size": 29403
    },
    {
     "path": "flowbench/link.py",
-    "sha256": "c7705382510234c65894f9750b4ce59b4564fe801d55b3817c379f474f6412fe",
-    "size": 17434
+    "sha256": "d5b6ca49b713379275e2ba93bf934b709a3526d1f2936596a71a61e0ad317eb6",
+    "size": 29450
+   },
+   {
+    "path": "flowbench/machine.py",
+    "sha256": "199adcb3c1b841a770e267ef3e9c3fb030e303d43e810403d7c87c3528914d6d",
+    "size": 17174
    },
    {
     "path": "flowbench/physics.py",
-    "sha256": "c32b997acf72fe4d0793609667d8ef68dd54ad3cf4e29777ca55d27c4c3b35f2",
-    "size": 14978
+    "sha256": "ef4ec0cce1bb979a164c8edd09701c432d3235ddd6d7e7a7f343eb03193d12f3",
+    "size": 16565
+   },
+   {
+    "path": "flowbench/pilink.py",
+    "sha256": "fe9524b1d5230b155a9b9ea3dafe00bcca88d7567b3acf1d9f6fc5d7686f0306",
+    "size": 13379
    },
    {
     "path": "flowbench/probe.py",
-    "sha256": "94dfc7fc80e22e454c7223c9ee3c8f1791d95e9c1419f160000ece36c19f050e",
-    "size": 9453
+    "sha256": "07333bc98b2ab22dbde641994b859d80cae5a501c89805b183e76bc72c524ca1",
+    "size": 11738
    },
    {
     "path": "flowbench/recorder.py",
-    "sha256": "853d4fca14f0925ff5d936b1da151d6547c69885e499cd8ab1ba5115152f1841",
-    "size": 3932
+    "sha256": "0c4e2fe9301ff85e2aab7343a79846a7ee7366072c4f60856707c08a159fe3cf",
+    "size": 5021
    },
    {
     "path": "flowbench/relays.py",
-    "sha256": "2e9b8398534ac988af42a2c70e4a9c2798ac48b6c3af42e706ebdaf03af3980d",
-    "size": 4933
+    "sha256": "9dbb4a547bc84c06044721a4c4465087d1fb0a5955ed94887e554de83361dcc0",
+    "size": 6716
    },
    {
     "path": "flowbench/session.py",
@@ -79,28 +89,43 @@
    },
    {
     "path": "run_flowbench.sh",
-    "sha256": "af787828a650222a50fcfabbe2fd4f3630dd8ec738f374440d57fee4bd54edf4",
-    "size": 610
+    "sha256": "bc61093029ee90e472953345c47e0854c77a5a2de23fa8ddabd9390320cfab8e",
+    "size": 979
+   },
+   {
+    "path": "setup_i2c.sh",
+    "sha256": "8c2a00ab64884d3d956c3c941f1c6eb86489cb174e1c815dcd530ae72ee9064d",
+    "size": 1664
    },
    {
     "path": "tests/test_hub.py",
-    "sha256": "5048f1ef442d62c7e03117d45cf65227b8c2f48778f3501a89ca1c33fedb00a1",
-    "size": 16486
+    "sha256": "b2535c21740e854445c4ca8d8a9f9568dca9ac373e6e15c8c5d0b6c71e8f8f9e",
+    "size": 16623
+   },
+   {
+    "path": "tests/test_machine.py",
+    "sha256": "580f1aadf2f24e4536d1bc516343b55635afc88ae9b783ab06a0fcf7112034ca",
+    "size": 11650
    },
    {
     "path": "tests/test_physics.py",
-    "sha256": "7fb2dee4f3221fab1e212c849e293dd8c5d70dedabc17d692ff8ee224d116de2",
-    "size": 8273
+    "sha256": "d8bb5be0a82ad01893ed0ca1e8895d960d728c9b63f21dfcc537b3f648a05a11",
+    "size": 9938
+   },
+   {
+    "path": "tests/test_pilink.py",
+    "sha256": "073fc4576eb97ae1ab8478a9bf769dcd4d340137cefa65106f8e2ea3646de41b",
+    "size": 13836
    },
    {
     "path": "tests/test_pipeline.py",
-    "sha256": "1f6c32be004dbcee74bccef20cd933c0a3beb57759b90c487a59db208f6f6b10",
-    "size": 9200
+    "sha256": "c0d09cac1c6cc4af5eb16104dca6450607f8ff9fcc7041d38509a0e3773b4cc9",
+    "size": 9712
    },
    {
     "path": "tests/test_relays.py",
-    "sha256": "657a961023cb00fd2e779674408fc2e0ee7dfd7bd6f699ea77e67b1fa9a9d1a9",
-    "size": 5274
+    "sha256": "674b928b35d3f0eefbb2957fbe4f745649c54b784dd7c37c6aff43c6dfdf58f8",
+    "size": 7330
    },
    {
     "path": "tests/test_session.py",
@@ -110,20 +135,20 @@
   ]
  },
  "firmware": {
-  "version": "2.0.1",
+  "version": "2.1.0",
   "board": "FB-PCB-1",
   "chip": "esp32s3",
   "app": {
    "path": "firmware/release/flowbench-fw.bin",
    "offset": "0x10000",
-   "sha256": "c3d05bf58af2f65ae8c177e5edb69349871b32754b827198a9c30ff3c3ab8ec3",
-   "size": 385632
+   "sha256": "e044157c428407ab10243e6c8ab4a9531d398c94f4cca4177b0581f75ad4d734",
+   "size": 388736
   },
   "factory": {
    "path": "firmware/release/flowbench-fw-factory.bin",
    "offset": "0x0",
-   "sha256": "6990f6b5deb1b04d4fee321efc31c3d086df8cc80d418726758bde8043563a58",
-   "size": 451168
+   "sha256": "083290fc85dce83b70eaeae380c93e5759018ab9664c87af4be148ed9f8a46a8",
+   "size": 454272
   }
  }
 }
