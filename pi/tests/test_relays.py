@@ -133,3 +133,59 @@ def test_serial_lines_survive_any_chunking():
             got += lines
         assert got == [b'{"seq":1}', b'{"seq":2}', b'{"type":"boot"}'] and buf == b'{"seq":3'
     assert EspLink.split_lines(b"", b"x" * 9000)[1] == b""      # no newline in sight: dropped
+
+
+def four():
+    sent = []
+    return Relays(sent.append, [{"channel": c, "name": f"M{c}"} for c in (1, 2, 3, 4)]), sent
+
+
+def test_all_on_starts_the_motors_one_at_a_time():
+    """Four vacuum motors starting together would add their starting currents on one circuit."""
+    r, sent = four()
+    assert r.start_all(0.0, 0.5) == [1, 2, 3, 4]
+    assert sent == ["RELAY 1 ON"] and r.starting
+    r.tick(0.3)
+    assert sent == ["RELAY 1 ON"]                          # not yet
+    r.tick(0.5)
+    r.tick(1.0)
+    r.tick(1.6)
+    assert sent == ["RELAY 1 ON", "RELAY 2 ON", "RELAY 3 ON", "RELAY 4 ON"]
+    assert not r.starting and all(r.is_on(ch) for ch in (1, 2, 3, 4))
+
+
+def test_all_on_with_no_stagger_and_skipping_the_ones_already_on():
+    r, sent = four()
+    r.set(2, True, 0.0)
+    assert r.start_all(0.0, 0.0) == [1, 3, 4]
+    assert sent == ["RELAY 2 ON", "RELAY 1 ON", "RELAY 3 ON", "RELAY 4 ON"] and not r.starting
+
+
+def test_all_off_part_way_through_stops_everything():
+    r, sent = four()
+    r.start_all(0.0, 0.5)
+    r.tick(0.5)                                            # M1 and M2 running, M3 and M4 waiting
+    r.all_off(0.7)
+    r.tick(5.0)
+    assert not r.starting and not r.any_on()
+    assert sent == ["RELAY 1 ON", "RELAY 2 ON", "RELAY 1 OFF", "RELAY 2 OFF"]   # M3, M4 never started
+
+
+def test_whatever_stops_one_motor_stops_the_rest_starting():
+    for event in ({"type": "boot"},
+                  {"type": "relay", "ch": 1, "on": False, "reason": "12v_lost"},
+                  {"type": "error", "cmd": "RELAY", "ch": 1, "msg": "12 V supply is off"}):
+        r, sent = four()
+        r.start_all(0.0, 0.5)
+        r.on_event(event)
+        r.tick(5.0)
+        assert not r.starting and "RELAY 2 ON" not in sent, event
+
+
+def test_cancelling_a_start_keeps_the_running_ones_running():
+    r, sent = four()
+    r.start_all(0.0, 0.5)
+    r.tick(0.5)
+    r.cancel_start()                                       # the link dropped
+    r.tick(5.0)
+    assert r.is_on(1) and r.is_on(2) and not r.wanted[3] and "RELAY 3 ON" not in sent

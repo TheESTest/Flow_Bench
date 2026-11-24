@@ -15,16 +15,35 @@ SOURCE_NAME = {"maf": "MAF", "venturi": "venturi"}
 AVERAGED_KEYS = ("hsc0", "hsc1", "sdp", "maf_v", "v5", "iat_v", "v33", "baro", "t_amb", "rh",
                  "t_brd", "t_str", "ct1", "ct2", "ct3", "ct4", "v12")
 
+# What each reading can physically be. Anything outside is a read garbled on its way (an I2C
+# transfer upset by another master on the bus, say), not air: it counts as missing, because one
+# such value would wreck an average, and worse, the flow maths behind it.
+PLAUSIBLE = {
+    "hsc0": (-60000.0, 60000.0), "hsc1": (-60000.0, 60000.0),   # Pa: ±40 kPa parts, with margin
+    "sdp": (-700.0, 700.0),                                     # Pa: the SDP810-500Pa saturates first
+    "maf_v": (-0.5, 6.0), "v5": (0.0, 6.0), "iat_v": (-0.1, 3.6), "v33": (0.0, 3.6),
+    "baro": (30000.0, 115000.0),       # Pa: beyond a BME280's 300-1100 hPa
+    "t_amb": (-40.0, 85.0), "t_brd": (-40.0, 125.0), "t_str": (-55.0, 125.0), "rh": (0.0, 100.0),
+    "ct1": (-1.0, 100.0), "ct2": (-1.0, 100.0), "ct3": (-1.0, 100.0), "ct4": (-1.0, 100.0),
+    "v12": (-1.0, 40.0),
+}
+
 
 def _finite(values: Iterable) -> list:
     return [v for v in values if isinstance(v, (int, float)) and math.isfinite(v)]
 
 
+def plausible(key: str, v) -> bool:
+    lo, hi = PLAUSIBLE.get(key, (-math.inf, math.inf))
+    return isinstance(v, (int, float)) and math.isfinite(v) and lo <= v <= hi
+
+
 def average(samples: list) -> dict:
-    """Mean of each field across the window. A field that never arrived stays None."""
+    """Mean of each field across the window. A field that never arrived, or arrived only as
+    nonsense, stays None."""
     out = {"n": len(samples)}
     for key in AVERAGED_KEYS:
-        vals = _finite(s.get(key) for s in samples)
+        vals = [v for v in (s.get(key) for s in samples) if plausible(key, v)]
         out[key] = statistics.fmean(vals) if vals else None
     flags = 0
     for s in samples:

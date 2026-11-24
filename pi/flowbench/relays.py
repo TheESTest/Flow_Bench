@@ -9,6 +9,10 @@ every few seconds while the operator wants it on, and adds rules of its own:
   - If the ESP32 reports a relay dropped out on its own (no keep-alive, 12 V lost), it stays off.
   - If the ESP32 refuses to switch one on (no 12 V), it's not asked again: otherwise the
     keep-alive would start the motor by itself the moment the 12 V came back.
+
+ALL ON starts the motors one at a time, a moment apart, so their starting currents don't add up
+on one circuit. Anything that switches a motor off unasked (a restart, a refusal, the link
+dropping), and ALL OFF, cancels the motors still waiting to start.
 """
 
 from __future__ import annotations
@@ -36,6 +40,14 @@ class Relays:
         self.actual: Optional[int] = None   # bitmask the ESP32 reports; None if it doesn't
         self._sent_at = 0.0
         self._pending: dict = {}            # ch -> (asked state, when): shown until confirmed
+        self._to_start: list = []           # ALL ON: channels still waiting their turn
+        self._stagger_s = 0.0
+        self._next_start = 0.0
+
+    @property
+    def starting(self) -> bool:
+        """ALL ON is part way through starting the motors."""
+        return bool(self._to_start)
 
     def name(self, ch: int) -> str:
         return next((c["name"] for c in self.channels if c["channel"] == ch), f"Relay {ch}")
@@ -70,12 +82,34 @@ class Relays:
         return on
 
     def all_off(self, now: float) -> None:
+        self._to_start.clear()
         for ch in self.wanted:
             if self.wanted[ch] or self.is_on(ch):
                 self.set(ch, False, now)
 
+    def start_all(self, now: float, stagger_s: float) -> list:
+        """ALL ON: every motor that's off, the first now and each next one stagger_s later.
+        Returns the channels that will start."""
+        self._to_start = [ch for ch in self.wanted if not self.is_on(ch)]
+        self._stagger_s = max(0.0, float(stagger_s))
+        self._next_start = now
+        chans = list(self._to_start)
+        self.tick(now)                      # the first one at once
+        return chans
+
+    def cancel_start(self) -> None:
+        """Forget the motors still waiting to start (the ones already started stay on)."""
+        self._to_start.clear()
+
     def tick(self, now: float) -> None:
-        """Call often: repeats ON for every relay the operator wants on."""
+        """Call often: starts the next motor of an ALL ON when its turn comes, and repeats ON for
+        every relay the operator wants on."""
+        while self._to_start and now >= self._next_start:
+            ch = self._to_start.pop(0)
+            self.set(ch, True, now)
+            self._next_start = now + self._stagger_s
+            if self._stagger_s > 0:
+                break
         if any(self.wanted.values()) and now - self._sent_at >= self.KEEPALIVE_S:
             for ch, on in self.wanted.items():
                 if on:
@@ -89,6 +123,9 @@ class Relays:
     def on_event(self, e: dict) -> Optional[str]:
         """A message for the operator when something switched off without them asking."""
         t = e.get("type")
+        if t == "boot" or (t == "relay" and not e.get("on") and e.get("reason")) or \
+                (t == "error" and e.get("cmd") == "RELAY"):
+            self._to_start.clear()          # whatever stopped one motor stops the rest starting
         if t == "boot":
             names = [self.name(ch) for ch, on in self.wanted.items() if on]
             for ch in self.wanted:

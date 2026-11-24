@@ -199,3 +199,30 @@ def test_compute_missing_humidity_assumes_dry():
     a = ph.compute(ph.Inputs(6000.0, 400.0, 101325, 20.0, rh_pct=None), params())
     b = ph.compute(ph.Inputs(6000.0, 400.0, 101325, 20.0, rh_pct=0.0), params())
     assert a.acfm == pytest.approx(b.acfm)
+
+
+# ---------------------------------------------------------------- nonsense in, no crash out
+# A garbled BME280 read (baro 0, or 480 degC) once reached compute() on the bench: sqrt of a
+# negative density raised, the UI loop stopped, and the screen froze. Now: NaN flows, no exception.
+@pytest.mark.parametrize("inp", [
+    ph.Inputs(test_pa=20.0, venturi_dp_pa=0.0, baro_pa=0.0, t_amb_c=20.0, pitot_q_pa=3.0),
+    ph.Inputs(test_pa=20.0, venturi_dp_pa=0.0, baro_pa=10.0, t_amb_c=20.0, pitot_q_pa=3.0),
+    ph.Inputs(test_pa=7000.0, venturi_dp_pa=500.0, baro_pa=101325.0, t_amb_c=480.0, rh_pct=250.0,
+              pitot_q_pa=100.0, maf_v=2.0, v5=5.0),
+    ph.Inputs(test_pa=7000.0, venturi_dp_pa=500.0, baro_pa=101325.0, t_amb_c=-300.0, pitot_q_pa=100.0),
+    ph.Inputs(test_pa=float("nan"), venturi_dp_pa=0.0, baro_pa=101325.0, t_amb_c=20.0, pitot_q_pa=3.0),
+    ph.Inputs(test_pa=7000.0, venturi_dp_pa=2e6, baro_pa=101325.0, t_amb_c=20.0),
+])
+def test_impossible_air_gives_no_flow_rather_than_an_exception(inp):
+    for source in ("venturi", "maf"):
+        r = ph.compute(inp, params(flow_source=source))
+        assert not math.isfinite(r.flow_acfm) or r.flow_acfm >= 0
+        assert r.pitot_fps is None or not math.isfinite(r.pitot_fps) or abs(r.pitot_fps) < 1e4
+        r.density_k                                     # the STD AIR factor mustn't raise either
+
+
+def test_pitot_and_density_guards():
+    assert math.isnan(ph.pitot_velocity(100.0, -1.2))
+    assert math.isnan(ph.pitot_velocity(float("nan"), 1.2))
+    assert math.isnan(ph.density_correction(-0.1, 1.18))
+    assert math.isnan(ph.venturi_mass_flow(500.0, 400.0, 1.2, 0.0508, 0.0305, 0.98))

@@ -166,11 +166,12 @@ def test_versions_compare_numerically():
 
 
 def test_check_reports_what_is_newer(app_root):
-    repo, _ = release(NEW_FILES)
+    # Far ahead of whatever this app is, so a version bump here never makes it "not newer".
+    repo, _ = release(NEW_FILES, app_version="99.0.0", fw_version="99.0.0")
     gh = H.GitHub(REPO, token=None, http=FakeGitHub(repo))
     r = H.Updater(gh, app_root).check(board_fw="2.0.0")
-    assert r["app_remote"] == "2.1.0" and r["app_newer"]
-    assert r["fw_remote"] == "2.1.0" and r["fw_newer"]
+    assert r["app_remote"] == "99.0.0" and r["app_newer"]
+    assert r["fw_remote"] == "99.0.0" and r["fw_newer"]
 
 
 def test_install_replaces_the_app_keeps_config_and_backs_up(app_root):

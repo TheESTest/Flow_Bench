@@ -42,11 +42,14 @@ def main() -> None:
                                     venturi_c=settings.cfg["venturi"]["discharge_coefficient"])
 
         def make_link(on_sample, on_event):
-            return Simulator(truth, on_sample, on_event)
+            sim = Simulator(truth, on_sample, on_event)
+            sim.enc_counts_per_rev = float((settings.cfg.get("swirl") or {}).get("counts_per_rev", 2400))
+            return sim
         label = "DEMO · simulated data" if args.demo else "SIMULATOR"
     else:
         def make_link(on_sample, on_event):
-            return EspLink(port, int(ser.get("baud", 921600)), on_sample, on_event)
+            return EspLink(port, int(ser.get("baud", 921600)), on_sample, on_event,
+                           i2c=settings.cfg.get("i2c_link"))
         label = "ESP32 · USB" if port == "auto" else f"ESP32 · {port}"
 
     root = tk.Tk()

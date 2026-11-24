@@ -62,7 +62,9 @@ python -m flowbench --simulate --windowed
 The simulator is physically consistent: it inverts the same equations the bench uses, adds
 sensor offsets for ZERO to remove, follows the lift and Intake/Exhaust you enter so a sweep
 draws a real-looking curve, and switches to a plug's orifice flow during calibration. Its MAF
-reads a percent or two off the venturi, as a real one will.
+reads a percent or two off the venturi, as a real one will. On CONTROLS, its two stepper valves
+have limit switches a little below where they start, so HOME, GO TO and the jogs all work. Its
+swirl meter turns with the flow while a pump is on.
 
 **`--demo`** does the same, but opens with a finished pressure-drop test already recorded, the
 kind Pro Xe asked for: a turbo manifold run three times stock, three times after "Port 1"
@@ -73,7 +75,7 @@ Simulated runs save to `~/flowbench_runs/simulated/` and keep their own zero and
 (`state_sim.json`), so they never touch the real bench's.
 
 ```bash
-python -m pytest tests/        # 77 tests, ~10 s
+python -m pytest tests/        # 128 tests, ~15 s
 ```
 
 ## The board
@@ -153,10 +155,15 @@ Then give it a GitHub token (next section) so it can upload test data. Never run
 `sudo`: the files it writes would belong to root, and updates couldn't replace them.
 
 **Desktop icon:** `cp ~/flowbench/pi/flowbench.desktop ~/Desktop/ && chmod +x ~/Desktop/flowbench.desktop`,
-then double-click **Flow Bench**. It runs `run_flowbench.sh`, which does nothing if the app is
-already open (two copies would split the ESP32's data) and logs errors to `~/flowbench_app.log`,
-since there's no terminal to show them. **Start on boot** too:
+then double-click **Flow Bench**. It runs `run_flowbench.sh`, which won't start a second copy if
+the app is already open (two copies would split the ESP32's data): it says so in a small window
+instead. It logs errors to `~/flowbench_app.log`, since there's no terminal to show them. **Start on boot** too:
 `mkdir -p ~/.config/autostart && cp ~/flowbench/pi/flowbench.desktop ~/.config/autostart/`
+
+**Use the labwc desktop:** `sudo raspi-config` → Advanced Options → Wayland → **W3 Labwc**, then
+reboot. It's Raspberry Pi's current default. Under the older Wayfire desktop the mouse pointer
+stutters over this app: measured on the bench Pi (19 Nov 2026) with the pointer moving fast, Wayfire
+paused for up to 0.9 s, and labwc never longer than 82 ms.
 
 The Pi 5 has a built-in real-time clock — fit the official RTC battery to the J5 connector and
 recorded timestamps survive power-off with no network. No DS3231 needed.
@@ -193,8 +200,37 @@ or loses its 12 V, the motor goes off and stays off until you switch it on again
 restarts by itself. ZERO switches them off for you and waits for them to spin down; closing the
 app switches them off.
 
+**ALL**, beside the motor buttons, switches every motor on, one at a time half a second apart so
+their starting currents don't add up on one circuit (`motors: stagger_seconds`). While any motor
+runs, or is waiting its turn, it turns red and reads **ALL OFF**: one tap stops them all. CONTROLS →
+PUMPS has **ALL PUMPS ON** and **ALL PUMPS OFF** too.
+
 The status line's right end shows each running motor's current from its clamp. Above
 `motors: overcurrent_a` (15 A) the status line warns that something may be choking the motor.
+
+On a screen narrower than about 1650 px (a 7-inch touchscreen is 1280), M1–M4 go two by two,
+Intake/Exhaust stack and the FLOW BENCH title makes way for the test's name, so RECORD stays on
+screen.
+
+**CONTROLS** opens a screen with one page for each part of the bench. **STOP ALL** at its top
+switches every pump off and stops both valves, from any page. **SENSORS** in the header opens it
+straight on the SENSORS page, as does tapping the link indicator (top right) or the readings at
+the right end of the status line.
+
+| Page | |
+|---|---|
+| **PUMPS** | M1–M4 with their clamp currents. Each says *running*, or what's wrong: *on, but no current* (pump unplugged, or the clamp isn't on its wire), *off, but current flowing* (relay stuck, or the clamp is on another motor's wire), or over the current limit. Also the 12 V supply, which the relays need. |
+| **VALVES** | The two stepper valves (`steppers:` in `config.yaml`): the valve lift on J34/J35 with its limit switch on J46, and the bleed gate on J36/J37 with J47. **HOME** runs to the limit switch and zeroes there. Then **GO TO…** sends the valve to a position, and **TO LIFT** sends the valve-lift axis to the lift set on the main screen. **−/+** jog by the size selected; once homed, nothing moves outside `min`–`max`. **ENABLE / FREE** switches the driver; freeing it forgets the home, because the shaft can then be turned by hand. Each card shows its position, its step count, its limit switch and the driver's state. |
+| **SWIRL** | The swirl meter's encoder on J44: RPM, direction, revolutions since **ZERO THE COUNT**, and index pulses. Set `swirl: counts_per_rev` to 4 × the encoder's PPR. |
+| **SENSORS** | Every sensor and where it plugs in, each with a green, amber, red or grey dot: Honeywell, SDP810, MAF (signal, 5 V reference, its own air temperature), the on-board BME280 weather station, a remote BME280 on J42, the DS18B20 on J43, the 12 V and 3.3 V rails, the clamp ADCs, the limit switches, the encoder, and the USB and I²C links. **SCAN I²C BUS** names every device answering on the board's bus. |
+
+The stepper settings in `config.yaml` (`steps_per_unit`, the travel, which end the switch is at,
+the speeds) are **placeholders** until the valve mechanics are known. Check each axis by jogging a
+known distance and measuring it. `limit_active: HIGH` suits a normally-closed switch: then a
+broken wire reads as "at the switch", so the valve doesn't drive into its end stop.
+
+While the swirl meter turns, each recorded point saves its RPM (`swirl_rpm` in the CSV). Each
+homed valve's position is saved too (`valve_lift_in`, `bleed_gate_pct`).
 
 **Pressure-drop testing** (manifolds, compressor housings, intakes): tap **ΔP**. The setpoint
 becomes a target test pressure, and − / + step through 5, 10, 15, 20 and 28″ (`pressure_drop:` in
@@ -288,18 +324,26 @@ the code, the firmware, and the data every bench records.
 every 10 minutes while something is waiting — to `data/<bench id>/<test folder>/`: the same
 `test.json` and run CSVs as on the Pi, one commit per upload. A test recorded with the network
 down goes up later; the queue survives restarts. The bench id is the Pi's hostname plus a short
-machine id, or whatever `hub: bench_id:` says. SYSTEM shows what's waiting and the last problem;
-**UPLOAD DATA** sends it now.
+machine id, or whatever `hub: bench_id:` says. SYSTEM's TEST DATA section shows what's waiting and
+the last problem; **UPLOAD NOW** sends it now.
 
 **Updates.** At start-up the app checks `release/manifest.json` on GitHub. If the release is
-newer than what's running, the status line says so and SYSTEM gets a dot. In SYSTEM:
+newer than what's running, the status line says so and SYSTEM gets a dot. **SYSTEM** (top right)
+opens *System and updates*, with a section for each part. Each says what's running here, what
+GitHub has, and whether that's newer:
 
-- **INSTALL APP UPDATE** downloads every app file the release lists, checks each against its
-  SHA-256 and that the Python compiles, keeps the old files in `pi/backups/`, then swaps the new
-  ones in. `config.yaml` is never touched. **RESTART APP** makes it take effect.
-- **FLASH FIRMWARE** downloads the release's firmware, checks it (SHA-256, and that it's an
-  ESP32-S3 image), and flashes it over the USB link. It refuses while a motor is on or a recording
-  is running. The board restarts with every relay off.
+- **RASPBERRY PI APP.** **CHECK GITHUB** looks now. **INSTALL APP x.y.z** downloads every app file
+  the release lists, checks each against its SHA-256 and that the Python compiles, keeps the old
+  files in `pi/backups/`, then swaps the new ones in. `config.yaml` is never touched. **RESTART
+  APP** makes it take effect.
+- **ESP32 FIRMWARE.** **FLASH x.y.z FROM GITHUB** downloads the release's firmware, checks it
+  (SHA-256, and that it's an ESP32-S3 image), and flashes it through the board's USB-C cable from
+  this Pi. It refuses while a motor is on, a valve is moving or a recording is running. The board
+  restarts with every relay off. When GitHub's firmware isn't newer than the board's, the button
+  says **REFLASH** or **FLASH OLDER**, and asks before going back a version.
+- **GITHUB** says whether this Pi has its token (below).
+
+What happened with the last check, install, flash or upload shows at the bottom of the dialog.
 
 Files come from the release's own commit, so pushing work in progress without publishing a
 release can't break a bench's install.
@@ -339,7 +383,7 @@ python3 -m flowbench.hub sync --all  # upload every saved test now
 python tools/publish_release.py      # builds the firmware, writes the manifest, commits, pushes
 ```
 
-Benches offer it at their next start-up or CHECK FOR UPDATES.
+Benches offer it at their next start-up or CHECK GITHUB.
 
 ## Firmware protocol
 

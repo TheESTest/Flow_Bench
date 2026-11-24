@@ -198,3 +198,12 @@ def test_stability(settings):
     samples = collect(settings, 0.6, lift_in=0.200)
     stab = stability_pct(samples, "hsc0")
     assert stab is not None and stab < 2.0   # the simulator holds test pressure steady
+
+
+def test_impossible_readings_are_left_out_of_averages():
+    """One garbled BME280 read (0 Pa, 480 degC) mustn't drag a whole window's average to nonsense."""
+    good = {"baro": 101000.0, "t_amb": 21.0, "rh": 40.0, "hsc0": 7000.0, "flags": 0}
+    bad = {"baro": 0.0, "t_amb": 480.0, "rh": 250.0, "hsc0": 1e9, "flags": 0}
+    avg = average([good] * 9 + [bad])
+    assert avg["baro"] == 101000.0 and avg["t_amb"] == 21.0 and avg["rh"] == 40.0 and avg["hsc0"] == 7000.0
+    assert average([bad])["baro"] is None

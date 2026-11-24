@@ -1,7 +1,8 @@
 """Bring-up probe: what can the ESP32 see right now?
 
-    python3 -m flowbench.probe            # inventory + 5 s of live readings
+    python3 -m flowbench.probe            # inventory + 5 s of live readings, over USB and I2C
     python3 -m flowbench.probe --watch    # keep going until Ctrl+C
+    python3 -m flowbench.probe --link i2c # the I2C backup link alone (or --link usb)
 
 Use it when bringing up a board and after connecting each sensor. It prints plain English, not
 JSON. Close the flow bench app first: only one program can hold the serial port.
@@ -15,6 +16,7 @@ import queue
 import sys
 import time
 from pathlib import Path
+from typing import Optional
 
 from .link import EspLink
 from .settings import Settings
@@ -60,20 +62,29 @@ def main() -> None:
     ap.add_argument("--port")
     ap.add_argument("--seconds", type=float, default=5.0)
     ap.add_argument("--watch", action="store_true")
+    ap.add_argument("--link", choices=("both", "usb", "i2c"), default="both",
+                    help="test one link alone (default: both, as the app runs them)")
     args = ap.parse_args()
 
     settings = Settings(args.config)
     cfg = settings.cfg.get("serial") or {}
     port = args.port or cfg.get("port") or "auto"
+    i2c = dict(settings.cfg.get("i2c_link") or {})
+    if args.link == "i2c":
+        i2c["enabled"] = True
+    links = ("usb", "i2c") if args.link == "both" else (args.link,)
     # Sensors config.yaml says aren't fitted: listed as "not used" rather than as faults.
     unused = ({"SDP810"} if not settings.has_pitot else set()) | {"Honeywell #2"}
     q: "queue.Queue[tuple[str, dict]]" = queue.Queue()
-    link = EspLink(port, int(cfg.get("baud", 921600)), lambda s: q.put(("s", s)), lambda e: q.put(("e", e)))
+    link = EspLink(port, int(cfg.get("baud", 921600)), lambda s: q.put(("s", s)), lambda e: q.put(("e", e)),
+                   i2c=i2c, links=links)
     link.start()
 
     inventory, samples, scan, t_end = None, [], [], time.monotonic() + args.seconds + 3
     asked_again = False
-    print(f"Listening on {'the board (found on USB)' if port == 'auto' else port} ...")
+    via: dict = {}
+    where = {"both": "USB and the I2C backup link", "usb": "USB only", "i2c": "the I2C backup link only"}
+    print(f"Listening on {where[args.link]}{'' if port == 'auto' or args.link == 'i2c' else f' ({port})'} ...")
     try:
         while args.watch or time.monotonic() < t_end:
             if inventory is None and samples and not asked_again and len(samples) > 100:
@@ -85,10 +96,10 @@ def main() -> None:
                 continue
             if kind == "e":
                 t = msg.get("type")
-                if t == "link" and not msg.get("up"):
-                    print(f"  link: {msg.get('msg')}")
-                elif t == "link":
-                    print(f"  connected: {msg.get('msg')}")
+                if t == "link":
+                    name = str(msg.get("link", "usb")).upper()
+                    state = "connected" if msg.get("link_up", msg.get("up")) else "not connected"
+                    print(f"  {name}: {state} — {msg.get('msg')}")
                 # The link asks for INFO when it opens; a "boot" means the ESP32 (re)started.
                 elif t == "boot" or (t == "info" and inventory is None):
                     inventory = msg
@@ -101,20 +112,34 @@ def main() -> None:
                     show_scan(scan, int(msg.get("mux") or 0))
             else:
                 samples.append(msg)
+                via[msg.get("_via", "usb")] = via.get(msg.get("_via", "usb"), 0) + 1
                 if args.watch and len(samples) % 25 == 0:
                     show_readings(samples[-25:], compact=True, unused=unused)
     except KeyboardInterrupt:
         pass
-    finally:
-        link.stop()
+
+    diag = None
+    if samples and link.i2c is not None:
+        link.send("DIAG")              # the I2C link's own counters, from the ESP32's side
+        t_diag = time.monotonic() + 2.0
+        while diag is None and time.monotonic() < t_diag:
+            try:
+                kind, msg = q.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if kind == "e" and msg.get("type") == "diag":
+                diag = msg
+    link.stop()
 
     if not samples:
-        print("\nNo samples arrived. Is the board's USB-C cable a data cable (lsusb should list a "
-              "CP2102N), and is the flow bench app closed?")
+        print("\nNo samples arrived. Over USB: is the board's USB-C cable a data cable (lsusb should list a "
+              "CP2102N), and is the flow bench app closed? Over I2C: is the backup link wired "
+              "(TP13 -> pin 3, TP14 -> pin 5, TP12 -> pin 6) and I2C on?")
         sys.exit(1)
     if inventory is None:
         print("\n(no inventory line seen — send INFO or restart the ESP32)")
     show_readings(samples[-50:], settings=settings, unused=unused)
+    show_links(via, diag)
 
 
 def show_inventory(e: dict, unused: set = frozenset()) -> None:
@@ -124,6 +149,9 @@ def show_inventory(e: dict, unused: set = frozenset()) -> None:
             (f"Board BME280 ({e.get('env_board')})", e.get("env_board") not in (None, "none")),
             (f"Remote BME280 on the I2C port ({e.get('env_remote')})", e.get("env_remote") not in (None, "none")),
             ("DS18B20", e.get("ds18b20")), ("Encoder counter", e.get("enc"))]
+    if "i2c_link" in e:   # firmware 2.1 and later
+        rows.append((f"I2C backup link ({'Pi reading it' if e.get('i2c_active') else 'Pi not reading it'})",
+                     e.get("i2c_link") and e.get("i2c_active")))
     chip = f" on {e['chip']}" if e.get("chip") else ""
     board = f" ({e['board']})" if e.get("board") else ""
     v12 = e.get("v12")
@@ -199,6 +227,18 @@ def show_readings(samples: list, compact: bool = False, settings=None, unused: s
               "supply and U24.")
     if drops:
         print(f"Dropped samples: {drops}")
+
+
+def show_links(via: dict, diag: Optional[dict]) -> None:
+    """Which link the samples came over (each sample is counted once, on the link that delivered
+    it first), and the I2C link's counters as the ESP32 sees them."""
+    counts = "  ·  ".join(f"{n} over {k.upper()}" for k, n in sorted(via.items()))
+    print(f"\nSamples: {counts}")
+    d = (diag or {}).get("i2c")
+    if isinstance(d, dict):
+        print(f"I2C link (ESP32 side): {d.get('reads')} frames read by the Pi, {d.get('commands')} commands, "
+              f"{d.get('rewinds')} resends, {d.get('bad_writes')} bad writes, {d.get('lost_bytes')} bytes lost, "
+              f"{d.get('hz')} samples/s")
 
 
 if __name__ == "__main__":

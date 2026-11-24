@@ -7,6 +7,15 @@ serial:
   port: auto                # find the board on USB (its CP2102N: /dev/ttyUSB0). Or name a port.
   baud: 921600              # must match LINK_BAUD in firmware/src/main.cpp
 
+# The backup link: the same data over I2C, so the bench keeps working if the USB-C cable or
+# connector fails. Wiring: board TP13 -> Pi pin 3 (SDA), TP14 -> pin 5 (SCL), TP12 -> pin 6 (GND).
+# Same pins on a Pi 4 and a Pi 5; I2C must be on (pi/setup_i2c.sh does it). README "Backup link".
+i2c_link:
+  enabled: true
+  bus: auto                 # /dev/i2c-1 (pins 3 and 5). Or a bus number.
+  address: 0x42             # PI_I2C_ADDR in firmware/src/main.cpp
+  sample_hz: 10             # readings a second over I2C, 1-20 (USB carries 50)
+
 # Which sensor feeds which measurement. Sources are the ESP32's raw fields: hsc0, hsc1, sdp.
 # Flip `sign` if a channel reads negative on a suction bench, instead of re-plumbing.
 channels:
@@ -99,6 +108,65 @@ relays:
 # drawing too much: something may be choking it.
 motors:
   overcurrent_a: 15.0
+  stagger_seconds: 0.5             # ALL ON starts the motors this far apart, so their starting
+                                   # currents don't add up on one circuit (0: all at once)
+
+# Stepper-driven valves: two StepperOnline drivers on the PCB's J34/J35 (axis 1) and J36/J37
+# (axis 2), each with a limit switch to home against: J46 for axis 1, J47 for axis 2. The CONTROLS
+# screen jogs them, homes them and sends them to a position. Leave an axis out if it isn't fitted.
+#   steps_per_unit  motor steps per unit of travel: steps/rev x microsteps / travel per rev.
+#                   PLACEHOLDERS until the valve mechanics are known. Check one by jogging a
+#                   known distance and measuring it.
+#   reverse         true if the axis runs backwards (positive steps make the number smaller)
+#   min, max        the travel. Once homed, nothing moves outside it.
+#   home_end        which end the limit switch is at: min or max
+#   speed           units a second (home_speed while homing). The board's limit is 10,000 steps/s.
+#   jog             the jog sizes offered, in units
+#   enable_level    the ENA output level that enables the driver: 1 for StepperOnline drivers wired
+#                   common-anode, as J34-J37 are (pin 1 is +5 V). The board starts with it at 0.
+#   limit_active    LOW: the switch connects the input to GND when reached (normally open).
+#                   HIGH: a normally-closed switch (the safer choice: a broken wire reads "at the
+#                   switch", so nothing drives into it).
+#   role: lift      the valve-lift axis: its card gets a TO LIFT button that drives it to the lift
+#                   shown on the main screen
+steppers:
+  - axis: 1
+    name: Valve lift
+    units: in
+    decimals: 3
+    steps_per_unit: 16000          # PLACEHOLDER: 200 steps/rev x 4 microsteps / 0.050 in per rev
+    reverse: false
+    min: 0.0
+    max: 0.750
+    home_end: min                  # the switch is at the valve-closed end
+    speed: 0.150
+    home_speed: 0.050
+    jog: [0.001, 0.010, 0.050]
+    enable_level: 1
+    limit_active: LOW
+    role: lift
+  - axis: 2
+    name: Bleed gate
+    units: "%"
+    decimals: 1
+    steps_per_unit: 40             # PLACEHOLDER: 4,000 steps from shut to fully open
+    reverse: false
+    min: 0.0
+    max: 100.0
+    home_end: min                  # the switch is at the shut end
+    speed: 25.0
+    home_speed: 10.0
+    jog: [1, 5, 25]
+    enable_level: 1
+    limit_active: LOW
+
+# The swirl meter: a quadrature encoder on J44 (A, B and the index pulse Z, 5 V supply). Its RPM
+# shows on the CONTROLS screen and the main screen, and goes into each recorded point.
+swirl:
+  enabled: true
+  counts_per_rev: 2400             # 4 x the encoder's PPR (lines a revolution): 600 PPR -> 2400
+  reverse: false                   # true if it reads negative turning the usual way
+  window_seconds: 1.0              # RPM is averaged over this long
 
 # GitHub: test data goes to the team's repository, and updates come from it (README "Updates
 # and data sharing"). Uploading needs a token in token_file (or FLOWBENCH_GITHUB_TOKEN).

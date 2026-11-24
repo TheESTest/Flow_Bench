@@ -87,6 +87,8 @@ def venturi_mass_flow(dp_pa: float, p_inlet_pa: float, rho_inlet: float,
     """
     if dp_pa <= 0.0:
         return 0.0
+    if not (p_inlet_pa > dp_pa and rho_inlet > 0.0):
+        return float("nan")       # more ΔP than there is pressure, or no air: not a real reading
     beta = throat_d_m / inlet_d_m
     tau = (p_inlet_pa - dp_pa) / p_inlet_pa
     eps = venturi_expansibility(beta, tau)
@@ -118,6 +120,8 @@ def orifice_mass_flow(dp_pa: float, p_up_pa: float, rho_up: float,
     """
     if dp_pa <= 0.0:
         return 0.0
+    if not (p_up_pa > dp_pa and rho_up > 0.0):
+        return float("nan")
     tau = (p_up_pa - dp_pa) / p_up_pa
     eps = 1.0 - (0.351 + 0.256 * beta ** 4 + 0.93 * beta ** 8) * (1.0 - tau ** (1.0 / kappa))
     area = math.pi / 4.0 * diameter_m ** 2
@@ -144,6 +148,8 @@ def density_correction(rho: float, rho_std: float) -> float:
     """Multiplier that expresses a flow measured in air of density rho as the flow the same
     part would pass in standard air at the same test pressure. Q = Cd A sqrt(2 dP / rho), so
     Q_std = Q * sqrt(rho / rho_std): a dense day reads low, and this lifts it back."""
+    if not (rho > 0.0 and rho_std > 0.0):
+        return float("nan")
     return math.sqrt(rho / rho_std)
 
 
@@ -178,7 +184,10 @@ def divider_resistance(v_mid: float, v_top: float, r_pullup: float) -> Optional[
 
 # ---------------------------------------------------------------- pitot
 def pitot_velocity(q_pa: float, rho: float) -> float:
-    """Velocity from dynamic pressure q = total - static, m/s. Sign follows q."""
+    """Velocity from dynamic pressure q = total - static, m/s. Sign follows q. NaN if the
+    density isn't a real one."""
+    if not (rho > 0.0 and math.isfinite(q_pa)):
+        return float("nan")
     return math.copysign(math.sqrt(2.0 * abs(q_pa) / rho), q_pa)
 
 
@@ -278,7 +287,26 @@ def _finite(x: Optional[float]) -> bool:
     return x is not None and math.isfinite(x)
 
 
+def _no_result(inp: Inputs, p: BenchParams) -> FlowResult:
+    """What compute() returns when the inputs describe no real air: every flow NaN."""
+    nan = float("nan")
+    test_ok = _finite(inp.test_pa)
+    return FlowResult(mass_kg_s=nan, acfm=nan, cfm_ref=nan, scfm_ref=nan,
+                      test_inh2o=inp.test_pa / PA_PER_INH2O if test_ok else nan, rho_amb=nan,
+                      rho_venturi=nan, reverse_flow=False,
+                      below_min_test=not test_ok or abs(inp.test_pa) < p.min_test_pressure_pa,
+                      flow_source=p.flow_source)
+
+
 def compute(inp: Inputs, p: BenchParams) -> FlowResult:
+    # Never raise, whatever arrives: this runs ten times a second on the UI thread. Readings that
+    # can't be real air (a negative pressure, a temperature below absolute zero) give NaN flows,
+    # which the screen shows as a dash.
+    t1 = inp.t_stream_c if _finite(inp.t_stream_c) else inp.t_amb_c
+    if not (_finite(inp.baro_pa) and _finite(inp.test_pa) and _finite(inp.t_amb_c) and _finite(t1)
+            and inp.baro_pa > 0.0 and inp.baro_pa - inp.test_pa > 0.0
+            and min(inp.t_amb_c, t1) > -200.0 and max(inp.t_amb_c, t1) < 500.0):
+        return _no_result(inp, p)
     rh = inp.rh_pct if _finite(inp.rh_pct) else 0.0
     pv_amb = vapour_pressure(inp.t_amb_c, rh)
     rho_amb = air_density_pv(inp.baro_pa, inp.t_amb_c, pv_amb)
@@ -287,8 +315,9 @@ def compute(inp: Inputs, p: BenchParams) -> FlowResult:
     # barometric minus the test pressure. The water-vapour mole fraction doesn't change as the
     # air expands, so vapour partial pressure scales with total pressure.
     p1 = inp.baro_pa - inp.test_pa
-    t1 = inp.t_stream_c if _finite(inp.t_stream_c) else inp.t_amb_c
     rho1 = air_density_pv(p1, t1, pv_amb * p1 / inp.baro_pa)
+    if not (rho_amb > 0.0 and rho1 > 0.0):
+        return _no_result(inp, p)
 
     dp = inp.venturi_dp_pa
     mdot = venturi_mass_flow(abs(dp), p1, rho1, p.venturi_inlet_d_m, p.venturi_throat_d_m,
