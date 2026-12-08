@@ -11,13 +11,15 @@ import pytest
 from flowbench import hub as H
 
 REPO = "TheESTest/Flow_Bench"
+DATA_REPO = "TheESTest/Flow_Bench_Data"
 TOKEN = "test-token-not-a-secret-123"
 
 
 class FakeGitHub:
     """Just enough of GitHub in memory: raw files, the contents API, refs, commits, trees, blobs."""
 
-    def __init__(self, files=None, private=False):
+    def __init__(self, files=None, private=False, repo=REPO):
+        self.repo = repo
         self.blobs, self.trees, self.commits = {}, {}, {}
         self.private = private
         self.fail_patches = 0          # simulate another bench pushing first
@@ -62,9 +64,8 @@ class FakeGitHub:
 
     def __call__(self, method, url, headers, body):
         auth = headers.get("Authorization")
-        raw = f"https://raw.githubusercontent.com/{REPO}/main/"
-        api = f"https://api.github.com/repos/{REPO}/"
-        raw_any = f"https://raw.githubusercontent.com/{REPO}/"
+        api = f"https://api.github.com/repos/{self.repo}/"
+        raw_any = f"https://raw.githubusercontent.com/{self.repo}/"
         if url.startswith(raw_any):
             ref, _, path = url[len(raw_any):].partition("/")
             f = None if self.private else self.files(ref).get(unquote(path))
@@ -266,9 +267,10 @@ def make_test(root: Path, name: str, created: str, runs: dict) -> Path:
 @pytest.fixture
 def bench(tmp_path, monkeypatch):
     monkeypatch.setenv(H.TOKEN_ENV, TOKEN)
-    fake = FakeGitHub({"README.md": b"hi"})
+    fake = FakeGitHub({"README.md": b"hi"}, private=True, repo=DATA_REPO)       # the data's repository
     data = tmp_path / "runs"
-    hub = H.Hub({"hub": {"repo": REPO, "bench_id": "bench-a"}}, tmp_path / "pi", data, http=fake)
+    hub = H.Hub({"hub": {"repo": REPO, "data_repo": DATA_REPO, "bench_id": "bench-a"}},
+                tmp_path / "pi", data, http=fake)
     (tmp_path / "pi").mkdir()
     return hub, fake, data
 
@@ -361,3 +363,78 @@ def test_bench_ids_are_safe_folder_names():
     assert H.bench_id({"bench_id": "Pro Xe / bench #2"}) == "Pro-Xe-bench-2"
     auto = H.bench_id({"bench_id": None})
     assert auto and "/" not in auto and H.bench_id({"bench_id": None}) == auto      # stable
+
+
+# ================================================================ public code, private data
+class TwoRepos:
+    """The code's repository and the data's, each its own fake. Records which calls carried the token."""
+
+    def __init__(self, *fakes):
+        self.fakes = {f.repo: f for f in fakes}
+        self.calls = []                                   # (repo, had the token)
+
+    def __call__(self, method, url, headers, body):
+        for repo, fake in self.fakes.items():
+            if f"/{repo}/" in url:
+                self.calls.append((repo, "Authorization" in headers))
+                return fake(method, url, headers, body)
+        raise AssertionError(f"a repository nobody set up: {url}")
+
+
+def two_repos(code_files):
+    code = FakeGitHub(code_files)                                          # public
+    data = FakeGitHub({"README.md": b"data"}, private=True, repo=DATA_REPO)
+    return code, data, TwoRepos(code, data)
+
+
+def test_updates_come_from_the_public_code_without_the_token_and_tests_go_to_the_private_data(
+        tmp_path, monkeypatch):
+    monkeypatch.setenv(H.TOKEN_ENV, TOKEN)
+    repo, _ = release(NEW_FILES)
+    code, data, gh = two_repos(repo)
+    root, runs = tmp_path / "pi", tmp_path / "runs"
+    root.mkdir()
+    hub = H.Hub({"hub": {"repo": REPO, "bench_id": "bench-a"}}, root, runs, http=gh)    # data_repo: the default
+    assert hub.split and hub.conf["data_repo"] == DATA_REPO
+    assert hub.updater().manifest()["app"]["version"] == "2.1.0"
+    t = make_test(runs, "t1", "2026-12-08T10:00:00", {"run01 Stock.csv": "1\n"})
+    hub.data.mark_dirty(t)
+    hub.data.sync()
+    assert "data/bench-a/t1/run01 Stock.csv" in data.files()
+    assert not any(p.startswith("data/") for p in code.files())
+    assert (REPO, True) not in gh.calls                   # the token never went to the code's repository
+    assert (DATA_REPO, True) in gh.calls
+
+
+def test_one_private_repository_for_both_uses_the_token_for_updates_too(tmp_path, monkeypatch):
+    monkeypatch.setenv(H.TOKEN_ENV, TOKEN)
+    repo, _ = release(NEW_FILES)
+    fake = FakeGitHub(repo, private=True)
+    hub = H.Hub({"hub": {"repo": REPO, "data_repo": REPO, "bench_id": "bench-a"}}, tmp_path, tmp_path / "runs",
+                http=fake)
+    assert not hub.split
+    assert hub.updater().manifest()["app"]["version"] == "2.1.0"
+
+
+def test_moving_to_the_data_repository_sends_each_test_whole(tmp_path, monkeypatch):
+    """A bench that uploaded into the code's repository (app 2.2) starts the data repository's record
+    afresh: a test saved again goes up whole there, not just the run that changed."""
+    monkeypatch.setenv(H.TOKEN_ENV, TOKEN)
+    code, data, gh = two_repos({"README.md": b"code"})
+    root, runs = tmp_path / "pi", tmp_path / "runs"
+    root.mkdir()
+    t = make_test(runs, "t1", "2026-11-16T10:00:00", {"run01 Stock.csv": "1\n", "run02 Port.csv": "2\n"})
+    old = H.Hub({"hub": {"repo": REPO, "data_repo": REPO, "bench_id": "bench-a"}}, root, runs, http=gh)
+    old.data.mark_dirty(t)
+    old.data.sync()
+    assert "data/bench-a/t1/run02 Port.csv" in code.files()
+    state = json.loads((root / "hub_state.json").read_text())
+    del state["repo"]                                     # as app 2.2 wrote it: no repository named
+    (root / "hub_state.json").write_text(json.dumps(state))
+
+    (t / "run03 Final.csv").write_bytes(b"3\n")
+    new = H.Hub({"hub": {"repo": REPO, "bench_id": "bench-a"}}, root, runs, http=gh)
+    new.data.mark_dirty(t)
+    new.data.sync()
+    sent = {p.rsplit("/", 1)[-1] for p in data.files() if p.startswith("data/bench-a/t1/")}
+    assert sent == {"test.json", "run01 Stock.csv", "run02 Port.csv", "run03 Final.csv"}

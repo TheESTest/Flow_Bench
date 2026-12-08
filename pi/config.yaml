@@ -168,11 +168,14 @@ swirl:
   reverse: false                   # true if it reads negative turning the usual way
   window_seconds: 1.0              # RPM is averaged over this long
 
-# GitHub: test data goes to the team's repository, and updates come from it (README "Updates
-# and data sharing"). Uploading needs a token in token_file (or FLOWBENCH_GITHUB_TOKEN).
+# GitHub (README "Updates and data sharing"). Updates come from the code's repository, which is
+# public, so they need no token. Test data goes to the team's private data repository: uploading
+# needs a token in token_file (or FLOWBENCH_GITHUB_TOKEN) that can write that repository only.
 hub:
-  repo: TheESTest/Flow_Bench
+  repo: TheESTest/Flow_Bench       # the code: updates
   branch: main
+  data_repo: TheESTest/Flow_Bench_Data   # the test data: uploads. The same as repo: one for both
+  data_branch: main
   bench_id:                        # empty: the hostname plus a short machine id
   token_file: ~/.config/flowbench/github_token
   auto_upload: true                # upload saved tests in the background

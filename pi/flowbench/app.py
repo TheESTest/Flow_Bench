@@ -2049,13 +2049,24 @@ class SystemDialog(tk.Toplevel):
             fw_txt += ("\nFlashing goes through the USB-C cable. The board restarts, and its pumps stay off "
                        "until switched on again.")
         if hub:
-            gh = f"github.com/{hub.conf['repo']}  ·  this bench uploads as {hub.bench}\n"
-            if hub.has_token:
-                gh += "Token found: updates and uploads use it."
+            c = hub.conf
+            if hub.split:                 # public code, private data: the token is for uploads only
+                gh = (f"Updates from github.com/{c['repo']}  ·  test data to github.com/{c['data_repo']} "
+                      f"(private), as {hub.bench}\n")
+                if hub.has_token:
+                    gh += "Token found: uploads use it. Updates don't need it."
+                else:
+                    gh += (f"No token, so uploads are off (updates don't need one). To upload, make a "
+                           f"fine-grained token on GitHub for {c['data_repo']} only (Contents: read and "
+                           f"write) and save it on this Pi in {c['token_file']}.")
             else:
-                gh += (f"No token, so uploads are off, and while the repository is private, so are updates. "
-                       f"Make a fine-grained token on GitHub (this repository only, Contents: read and write) "
-                       f"and save it on this Pi in {hub.conf['token_file']}.")
+                gh = f"github.com/{c['repo']}  ·  this bench uploads as {hub.bench}\n"
+                if hub.has_token:
+                    gh += "Token found: updates and uploads use it."
+                else:
+                    gh += (f"No token, so uploads are off, and while the repository is private, so are "
+                           f"updates. Make a fine-grained token on GitHub (this repository only, Contents: "
+                           f"read and write) and save it on this Pi in {c['token_file']}.")
             if a.simulated:
                 data = "Simulator: its test data isn't uploaded"
             else:

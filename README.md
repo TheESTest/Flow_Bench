@@ -23,12 +23,15 @@ flowbench/
 │   │   ├── probe.py       bring-up: what the board can see
 │   │   └── app.py         touchscreen UI
 │   ├── tests/             77 tests: physics, sessions, relays, GitHub, full pipeline through the simulator
-│   └── flowbench.desktop  autostart on boot
+│   ├── install.sh         sets up a Pi in one command (see Set up the Pi)
+│   └── flowbench.desktop  the desktop icon
 ├── release/manifest.json  what a bench's update installs: versions and checksums
 ├── tools/publish_release.py   build + publish a release (run on the PC)
-├── data/                  test data from every bench, one folder each (uploaded by the benches)
 └── WIRING.md              the breadboard prototype's wiring (Sep–Oct 2026), for reference
 ```
+
+The test data every bench records goes to a separate, private repository,
+**TheESTest/Flow_Bench_Data** (see *Updates and data sharing*).
 
 ## How it splits
 
@@ -142,23 +145,26 @@ clamps, the limit inputs and the encoder count included.
 
 ## Set up the Pi
 
-Raspberry Pi OS Bookworm blocks system-wide `pip`, so use apt:
+One command in a terminal on the Pi (Raspberry Pi OS with desktop, Pi 4 or Pi 5), as your normal
+user:
 
 ```bash
-sudo apt install python3-serial python3-yaml python3-matplotlib python3-tk python3-pytest
-sudo usermod -aG dialout $USER          # serial port access — log out and back in
-git clone https://github.com/TheESTest/Flow_Bench.git ~/flowbench   # or copy the folder across
-cd ~/flowbench/pi && python3 -m flowbench
+curl -fsSL https://raw.githubusercontent.com/TheESTest/Flow_Bench/main/pi/install.sh | bash
 ```
 
-Then give it a GitHub token (next section) so it can upload test data. Never run the app with
-`sudo`: the files it writes would belong to root, and updates couldn't replace them.
+`pi/install.sh` installs the packages with apt (Raspberry Pi OS blocks system-wide `pip`) and
+esptool in `~/.venvs/esptool` for flashing. It clones this repository to `~/flowbench` (or updates
+it), adds you to `dialout` for the serial port, and puts a **Flow Bench** icon on the desktop and in
+the menu. It's safe to run again. Add `-s -- --autostart` after `bash` to start the app at power-up
+too. Restart the Pi if it says to, then double-click the icon.
 
-**Desktop icon:** `cp ~/flowbench/pi/flowbench.desktop ~/Desktop/ && chmod +x ~/Desktop/flowbench.desktop`,
-then double-click **Flow Bench**. It runs `run_flowbench.sh`, which won't start a second copy if
-the app is already open (two copies would split the ESP32's data): it says so in a small window
-instead. It logs errors to `~/flowbench_app.log`, since there's no terminal to show them. **Start on boot** too:
-`mkdir -p ~/.config/autostart && cp ~/flowbench/pi/flowbench.desktop ~/.config/autostart/`
+A GitHub token (next section) is needed only to upload test data. Never run the app with `sudo`:
+the files it writes would belong to root, and updates couldn't replace them.
+
+**The desktop icon** runs `run_flowbench.sh`, which won't start a second copy if the app is already
+open (two copies would split the ESP32's data): it says so in a small window instead. It logs errors
+to `~/flowbench_app.log`, since there's no terminal to show them. From a terminal:
+`cd ~/flowbench/pi && python3 -m flowbench`.
 
 **Use the labwc desktop:** `sudo raspi-config` → Advanced Options → Wayland → **W3 Labwc**, then
 reboot. It's Raspberry Pi's current default. Under the older Wayfire desktop the mouse pointer
@@ -317,11 +323,20 @@ factor and venturi C in force, so a run stays interpretable after recalibrating.
 
 ## Updates and data sharing (GitHub)
 
-Like the DIY Dyno, everything goes through one GitHub repository, **github.com/TheESTest/Flow_Bench**:
-the code, the firmware, and the data every bench records.
+Two repositories, as for the DIY Dyno:
+
+| Repository | Visibility | Holds | A bench |
+|---|---|---|---|
+| **github.com/TheESTest/Flow_Bench** | public | the code, the firmware and the releases | installs updates from it, no token needed |
+| **github.com/TheESTest/Flow_Bench_Data** | private | the test data every bench records | uploads to it, with its token |
+
+The data is private because every test names a customer and a part. `hub: repo:` and
+`hub: data_repo:` in `config.yaml` name the two; set `data_repo` to the same as `repo` to keep
+everything in one repository, as before app 2.3 (the token then serves updates too).
 
 **Data.** Each saved test is queued and uploaded in the background — when a new test starts, and
-every 10 minutes while something is waiting — to `data/<bench id>/<test folder>/`: the same
+every 10 minutes while something is waiting — to `data/<bench id>/<test folder>/` in the data
+repository: the same
 `test.json` and run CSVs as on the Pi, one commit per upload. A test recorded with the network
 down goes up later; the queue survives restarts. The bench id is the Pi's hostname plus a short
 machine id, or whatever `hub: bench_id:` says. SYSTEM's TEST DATA section shows what's waiting and
@@ -348,28 +363,30 @@ What happened with the last check, install, flash or upload shows at the bottom 
 Files come from the release's own commit, so pushing work in progress without publishing a
 release can't break a bench's install.
 
-**The token.** Uploading needs a GitHub token; with the repository private, so does updating.
-Make a *fine-grained personal access token* (github.com → Settings → Developer settings) for the
-one repository `TheESTest/Flow_Bench`, with **Contents: Read and write** and nothing else. On
-each Pi:
+**The token.** Only uploading needs one. Make a *fine-grained personal access token* (github.com →
+Settings → Developer settings) for the one repository `TheESTest/Flow_Bench_Data`, with
+**Contents: Read and write** and nothing else. On each Pi:
 
 ```bash
 mkdir -p ~/.config/flowbench && nano ~/.config/flowbench/github_token    # paste it, save
 chmod 600 ~/.config/flowbench/github_token
 ```
 
-(or set `FLOWBENCH_GITHUB_TOKEN`). It's sent only to api.github.com and never written into a
-log, a dialog or a data file. The same token works as the password for `git clone` of the private
-repository. Like the DIY Dyno's, this token can write to the whole repository, code included —
-anyone with access to a bench can read it. When benches go to customers, give each its own token
-(so one can be revoked alone); for a wider roll-out, move the data to its own repository so a
-bench's token can't touch the code.
+(or set `FLOWBENCH_GITHUB_TOKEN`). It's sent only to api.github.com, only for the data
+repository, and never written into a log, a dialog or a data file. It can't touch the code. Anyone
+with access to a bench can read it, and with it every bench's data, so when benches go to
+customers, give each its own token (so one can be revoked alone).
+
+A bench that uploaded into `TheESTest/Flow_Bench` before app 2.3 sends a test to the data
+repository whole, the next time it's saved; `python3 -m flowbench.hub sync --all` sends every
+saved test now. Its old token needs `TheESTest/Flow_Bench_Data` added to its repositories
+(github.com → Settings → Developer settings → the token → Edit).
 
 **From a terminal** (SSH, or a bench without its screen):
 
 ```bash
 cd ~/flowbench/pi
-python3 -m flowbench.hub status      # repository, bench id, token, what's waiting
+python3 -m flowbench.hub status      # both repositories, bench id, token, what's waiting
 python3 -m flowbench.hub check       # newer app or firmware on GitHub?
 python3 -m flowbench.hub update      # install the newest app (then restart the app)
 python3 -m flowbench.hub flash       # newest firmware -> the board (close the app first)

@@ -1,11 +1,14 @@
-"""The GitHub hub: share test data through the team's repository, and update from it.
+"""The GitHub hub: install updates from the code's repository, and share test data through the
+team's data repository.
 
-The same arrangement as the DIY Dyno: one GitHub repository holds the code, the firmware and the
-data, so every bench reports to one place and installs updates from one place.
+Two repositories, as for the DIY Dyno: the code (github.com/TheESTest/Flow_Bench) is public, so
+every bench installs updates from one place without a token; the test data
+(github.com/TheESTest/Flow_Bench_Data) is private, because each test names a customer and a part.
+Set hub.data_repo to the code's repository to keep everything in one.
 
-  Data       Each test folder goes to data/<bench id>/<test folder>/, one commit per sync. Tests
-             are queued as they're saved and synced in the background, so a test finished while
-             the network is down still reaches the repository later.
+  Data       Each test folder goes to data/<bench id>/<test folder>/ in the data repository, one
+             commit per sync. Tests are queued as they're saved and synced in the background, so a
+             test finished while the network is down still reaches the repository later.
   Updates    release/manifest.json names the current app files and firmware images with their
              SHA-256. Everything is downloaded to a staging folder and checked (hashes, and that
              the Python compiles) before anything is replaced; the old files are kept in a backup
@@ -14,10 +17,11 @@ data, so every bench reports to one place and installs updates from one place.
              flashed with esptool over the board's USB link. Flashing is always a separate,
              deliberate step: it restarts the board that switches the vacuum motors.
 
-The token (a fine-grained personal access token with read/write access to the repository's
-contents) comes from FLOWBENCH_GITHUB_TOKEN or the token file (~/.config/flowbench/github_token by
-default). It is only ever sent to api.github.com; it never goes into a log, a dialog or a data file.
-A public repository needs no token to update; uploading always does.
+The token (a fine-grained personal access token with read/write access to the data repository's
+contents, and nothing else) comes from FLOWBENCH_GITHUB_TOKEN or the token file
+(~/.config/flowbench/github_token by default). It is only ever sent to api.github.com, and only for
+the data repository while the code has its own; it never goes into a log, a dialog or a data file.
+Updating from the public code repository needs no token; uploading always does.
 
 Command line (for SSH, or a bench without the screen):
     python3 -m flowbench.hub status | check | update [--yes] | flash [--port P] [--factory] | sync [--all]
@@ -48,8 +52,10 @@ from typing import Callable, Optional
 from . import __version__
 
 DEFAULTS = {
-    "repo": "TheESTest/Flow_Bench",
+    "repo": "TheESTest/Flow_Bench",      # the code: public, so updates need no token
     "branch": "main",
+    "data_repo": "TheESTest/Flow_Bench_Data",   # the test data: private; uploads need the token
+    "data_branch": "main",
     "bench_id": None,                    # None: the hostname plus a stable machine id
     "token_file": "~/.config/flowbench/github_token",
     "auto_upload": True,                 # sync saved tests in the background
@@ -398,22 +404,34 @@ class DataSync:
     The app marks a test as it saves; sync() runs on a background thread. A test saved again
     while its upload is in flight stays queued (each entry remembers when it was marked)."""
 
-    def __init__(self, gh_factory: Callable[[], GitHub], bench: str, state_file: Path):
+    def __init__(self, gh_factory: Callable[[], GitHub], bench: str, state_file: Path,
+                 repo: Optional[str] = None, legacy_repo: Optional[str] = None):
+        """repo: the repository the data goes to. legacy_repo: the one a state file that names
+        none was about (written by app 2.2 or earlier, when the data shared the code's)."""
         self.gh_factory, self.bench, self.state_file = gh_factory, bench, Path(state_file)
+        self.repo, self.legacy_repo = repo, legacy_repo or repo
         self._lock = threading.Lock()
         self.state = self._load()
 
     def _load(self) -> dict:
+        s = {"dirty": {}, "uploaded": {}}
         try:
-            s = json.loads(self.state_file.read_text(encoding="utf-8"))
-            if isinstance(s, dict):
+            got = json.loads(self.state_file.read_text(encoding="utf-8"))
+            if isinstance(got, dict):
+                s = got
                 d = s.get("dirty") or {}
                 s["dirty"] = {f: 0.0 for f in d} if isinstance(d, list) else dict(d)
                 s.setdefault("uploaded", {})
-                return s
         except (OSError, ValueError):
             pass
-        return {"dirty": {}, "uploaded": {}}
+        # What has been uploaded is a record of one repository. Moved to another, it starts again
+        # empty: each test then goes up whole the next time it's sent, not just its changed files,
+        # and nothing is deleted there that was never there.
+        if self.repo:
+            if (s.get("repo") or self.legacy_repo) != self.repo:
+                s["uploaded"] = {}
+            s["repo"] = self.repo
+        return s
 
     def _save(self) -> None:            # callers hold the lock
         try:
@@ -516,11 +534,25 @@ class Hub:
         self.app_root = Path(app_root)
         self.http = http
         self.bench = bench_id(self.conf)
-        self.data = DataSync(self.github, self.bench, self.app_root / "hub_state.json")
+        self.data = DataSync(self.data_github, self.bench, self.app_root / "hub_state.json",
+                             repo=self.conf["data_repo"], legacy_repo=self.conf["repo"])
         self.data_root = Path(data_root).expanduser()
 
+    @property
+    def split(self) -> bool:
+        """The data has its own repository (the usual: public code, private data)."""
+        return self.conf["data_repo"] != self.conf["repo"]
+
     def github(self) -> GitHub:
-        return GitHub(self.conf["repo"], self.conf["branch"], read_token(self.conf), self.http)
+        """The code's repository, for updates. With the data in its own repository the code is
+        public, so this goes without the token: it can write the data, and never needs to leave
+        the bench for anything else. With both in one repository, the token serves both."""
+        return GitHub(self.conf["repo"], self.conf["branch"],
+                      None if self.split else read_token(self.conf), self.http)
+
+    def data_github(self) -> GitHub:
+        """The data's repository, for uploads: always with the token."""
+        return GitHub(self.conf["data_repo"], self.conf["data_branch"], read_token(self.conf), self.http)
 
     def updater(self) -> Updater:
         return Updater(self.github(), self.app_root)
@@ -577,7 +609,8 @@ def main(argv=None) -> int:
     try:
         if args.cmd == "status":
             c = hub.conf
-            print(f"Repository   github.com/{c['repo']} ({c['branch']})")
+            print(f"Code         github.com/{c['repo']} ({c['branch']}): updates")
+            print(f"Data         github.com/{c['data_repo']} ({c['data_branch']}): uploads")
             print(f"Bench id     {hub.bench}   -> {DATA_DIR}/{hub.bench}/")
             print(f"Token        {'found' if hub.has_token else 'none (needed to upload; set ' + TOKEN_ENV + ' or ' + c['token_file'] + ')'}")
             print(f"App          {__version__}")
