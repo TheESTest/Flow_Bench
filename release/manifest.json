@@ -1,10 +1,10 @@
 {
  "schema": 1,
- "published": "2026-11-24T23:09:18Z",
- "commit": "1ad9feff13bbfff73afb7c751f2429b9af9806c9",
+ "published": "2026-12-08T22:45:55Z",
+ "commit": "abe3f1b129cbcf8fdfb8b1b70be7dcb5d5b3d5a8",
  "notes": "",
  "app": {
-  "version": "2.2.1",
+  "version": "2.3.0",
   "root": "pi",
   "files": [
    {
@@ -19,7 +19,7 @@
    },
    {
     "path": "flowbench/__init__.py",
-    "sha256": "6d4f91b6a7b0439fc45a62ff9c5e658553e2a9e5b53f84419c558dcc07eaa16c",
+    "sha256": "6727eeff975b644dd77b7f40ef8445ce9e3e018f08503d293e8b718ccc3d410b",
     "size": 70
    },
    {
@@ -29,13 +29,13 @@
    },
    {
     "path": "flowbench/app.py",
-    "sha256": "ba8320911bdaaa0921af2f9e9fd4d8831a06bd066221090a50b38047618e904a",
-    "size": 143428
+    "sha256": "c44dd0ccfff924219c37b5e41cc6029aedd3116c56789251d7fcc801d1eeb220",
+    "size": 144177
    },
    {
     "path": "flowbench/hub.py",
-    "sha256": "a7a7bacb8efda3fd0fee195c9547219bc2d14dde327222d27ea6f1272d35310a",
-    "size": 29403
+    "sha256": "ba2ec4b06314babd148d7c785a20e167b7e12d9af56e3ca6f06dcf721dab8e6c",
+    "size": 31584
    },
    {
     "path": "flowbench/link.py",
@@ -83,6 +83,11 @@
     "size": 6836
    },
    {
+    "path": "install.sh",
+    "sha256": "f001fb6b2251cc886db3b9de9fcd89f59c411b66ce8131c0532aae91536e812b",
+    "size": 5045
+   },
+   {
     "path": "requirements.txt",
     "sha256": "717a998afe462dac47a86847d014c33040901afa2952c718192d1d85b4d41277",
     "size": 261
@@ -99,8 +104,8 @@
    },
    {
     "path": "tests/test_hub.py",
-    "sha256": "b2535c21740e854445c4ca8d8a9f9568dca9ac373e6e15c8c5d0b6c71e8f8f9e",
-    "size": 16623
+    "sha256": "fa017027fe896e0a857969efca78be4314f3f0e6071d99244f1dab7e192dc47a",
+    "size": 20423
    },
    {
     "path": "tests/test_machine.py",
